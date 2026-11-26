@@ -21,7 +21,6 @@ export const ABILITIES = {
   charge: { id: 'charge', name: 'Carga explosiva', cooldown: 12, desc: 'Se pega a lo que toca y explota al segundo.' },
   shield: { id: 'shield', name: 'Escudo', cooldown: 16, amount: 90, dur: 5, desc: 'Burbuja que absorbe 90 de daño durante 5 segundos.' },
 };
-export const DEFAULT_LOADOUT = { weapon: 'blaster', ability: 'charge' };
 export const validLoadout = l => ({ weapon: WEAPONS[l && l.weapon] ? l.weapon : 'blaster', ability: ABILITIES[l && l.ability] ? l.ability : 'charge' });
 
 // ---------- progresión: experiencia, niveles y desbloqueos (se guarda en cada navegador) ----------
@@ -38,7 +37,6 @@ export const colorLevel = i => (i < 6 ? 1 : i - 4);
 // experiencia de una partida
 // experiencia: lo que da cada cosa (en partida salen avisos con estas cantidades)
 export const XP = { play: 150, kill: 100, assist: 40, head: 25, streak: 75, capture: 200, flagReturn: 50, zone: 15, zoneEvery: 5, win: 250, daily: 300 };
-export function matchXp({ kills = 0, assists = 0, won = false }) { return XP.play + kills * XP.kill + assists * XP.assist + (won ? XP.win : 0); }
 // Imán de balas: si disparas casi encima de un rival (dentro de este ángulo) la bala se corrige hacia él
 export const AIM_MAGNET = { angle: 0.05, range: 90 };
 // Disparo a la cabeza: esfera sobre el centro del cuerpo (según hacia dónde mira el personaje)
@@ -306,7 +304,6 @@ function buildScrapMap(mapId, M) {
 // Las estructuras son esferas, cápsulas, cajas y discos macizos; todo se coloca en simetría espejo (x -> -x)
 // para que en Captura de bandera los dos equipos tengan el mismo terreno.
 export const FLOOR_Y = -30, FLOOR_R = 1000;
-const floorAt = (x, z) => FLOOR_Y - FLOOR_R + Math.sqrt(FLOOR_R * FLOOR_R - x * x - z * z);
 function planetCtx(M) {
   const ctx = { rnd: mulberry32(M.seed), asteroids: [], shells: [], pieces: [], foot: [], craters: [], sid: 1, avoid: [] };
   ctx.asteroids.push({ c: [0, FLOOR_Y - FLOOR_R, 0], r: FLOOR_R, seed: ctx.sid++, kind: 'floor' });

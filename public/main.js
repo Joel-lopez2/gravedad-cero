@@ -4,7 +4,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
-  PLAYER_R, MAX_HP, RESPAWN_MS, BLASTER, CHARGE, MOVE, WEAPONS, ABILITIES, validLoadout, UNLOCKS, colorLevel, levelFromXp, xpForLevel, matchXp, SPECIES, SPECIES_NAMES, COLORS, MAPS, MODES, TEAMS, modeGoal,
+  PLAYER_R, MAX_HP, RESPAWN_MS, BLASTER, CHARGE, MOVE, WEAPONS, ABILITIES, validLoadout, UNLOCKS, colorLevel, levelFromXp, xpForLevel, SPECIES, SPECIES_NAMES, COLORS, MAPS, MODES, TEAMS, modeGoal,
   buildMap, buildDebris, FLOOR_Y, FLOOR_R, HAZ, GEYSER, geyserOn, devilPos, spinRing, throughRing, pushOut, nearestSurface, segSphere, segAsteroids, mulberry32, streakBuff, HEAD, BODY, AIM_MAGNET, XP,
 } from './shared.js';
 import * as S from './sfx.js';
@@ -1152,9 +1152,6 @@ function setMap(id) {
   })();
   return mapSwitching;
 }
-const propModels = { blaster: null, jetpack: null };
-// giro para que cada modelo quede bien orientado (el bláster con el cañón hacia -Z, el jetpack con su espalda hacia fuera)
-const PROP_FIX = { blaster: { ry: -3 * Math.PI / 4 }, jetpack: { ry: 0 } };   // el bláster de TRELLIS sale en diagonal (vista de tres cuartos)
 function prepProp(scene) {
   scene.updateMatrixWorld(true);
   const wrap = new THREE.Group(), box = new THREE.Box3().setFromObject(scene);
@@ -1780,10 +1777,9 @@ function buildArena() {
 
 // ============================================================ personajes
 // piezas compartidas por todos los avatares (una geometría y un material para todos)
-let _flameGeo = null, _flameMat = null, _gunMat = null;
+let _flameGeo = null, _flameMat = null;
 function flameGeo() { if (!_flameGeo) { _flameGeo = new THREE.ConeGeometry(0.1, 0.7, 10); _flameGeo.translate(0, 0.35, 0); } return _flameGeo; }
 function flameMat() { return _flameMat || (_flameMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#8ff6ff').multiplyScalar(1.2), transparent: true, opacity: 0.85, toneMapped: false, depthWrite: false })); }
-function gunMat() { return _gunMat || (_gunMat = new THREE.MeshStandardMaterial({ color: '#2b3160', roughness: 0.4, metalness: 0.5 })); }
 function makeAvatar(species, color, name = null, accessory = 'none') {
   const root = new THREE.Group();
   const ch = buildCharacter(species, color, ACC_OK.includes(accessory) ? accessory : 'none');
@@ -1885,20 +1881,6 @@ function nameTag(text, color) {
   return s;
 }
 
-// materiales del casco (compartidos)
-let _glass = null, _rim = null;
-function helmetGlass() {
-  // sin refracción (transmission dibuja la escena otra vez y bajaba a 7 fps): cristal transparente con reflejos e irisado
-  return _glass || (_glass = new THREE.MeshPhysicalMaterial({ color: '#dff4ff', transparent: true, opacity: 0.2, roughness: 0.03, metalness: 0.1,
-    clearcoat: 1, clearcoatRoughness: 0.02, iridescence: 0.6, iridescenceIOR: 1.3, envMapIntensity: 2.2, depthWrite: false }));
-}
-function helmetRim() {
-  return _rim || (_rim = new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
-    vertexShader: 'varying vec3 vN; varying vec3 vV; void main(){ vec4 w = modelMatrix * vec4(position,1.0); vN = normalize(mat3(modelMatrix) * normal); vV = normalize(cameraPosition - w.xyz); gl_Position = projectionMatrix * viewMatrix * w; }',
-    fragmentShader: 'varying vec3 vN; varying vec3 vV; void main(){ float f = pow(1.0 - abs(dot(vN, vV)), 3.0); gl_FragColor = vec4(vec3(0.75, 0.95, 1.0) * 1.3, f * 0.85); }',
-  }));
-}
 const _invQ = new THREE.Quaternion(), _vLocal = new THREE.Vector3();
 // x: { vel (mundo), sprint, grab, reload } — lo que hace el jugador, para que el cuerpo lo exprese
 function animateAvatar(av, dt, thrust, alive, x = {}) {
@@ -2153,13 +2135,7 @@ function makeGrenade() {
   g.userData.blink = blink; g.userData.body = body;
   return g;
 }
-const chargeGeo = new THREE.IcosahedronGeometry(0.38, 1);
 const chargeMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ff7a3c').multiplyScalar(1.7), toneMapped: false });
-const boltMats = new Map();
-function boltMat(color) {
-  if (!boltMats.has(color)) boltMats.set(color, new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(1.6), toneMapped: false }));
-  return boltMats.get(color);
-}
 const lastPellet = {};   // la escopeta manda 8 perdigones: un solo sonido
 function onShot(m) {
   const shooter = m.by === me.id ? { color: me.color } : (others.get(m.by)?.info || { color: '#ffffff' });
@@ -4618,7 +4594,7 @@ function syncMapPicker() {
   else if (!inRoom && card.parentElement !== $('matchPanel')) $('matchPanel').appendChild(card);
 }; }
 window.__gc = { me, others, room: () => room, game, settings, loader, thumbs, crystalSets, makeAvatar, disposeAvatar, buildPodium, setMap, onMsg,
-  gainXp, liveXp, levelUpTest: (from, to) => { pendingLevelUp = { from, to }; showLevelUp(); } };
+};
 
 // Calentamiento: todo lo que aparece en partida (personajes, disparos, granada, explosión, escudo, efectos) se crea una
 // vez lejos de la vista y se compila en paralelo (compileAsync) mientras se ve la pantalla de carga. Antes cada cosa

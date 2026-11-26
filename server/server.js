@@ -44,7 +44,15 @@ const server = http.createServer((req, res) => {
   });
 });
 
-const wss = new WebSocketServer({ server });
+const wss = new WebSocketServer({ server, maxPayload: 16 * 1024 });   // ningún mensaje del juego pasa de 1 KB; el límite por defecto era 100 MB
+// límites contra abusos: conexiones por dirección IP, salas a la vez y mensajes por segundo de cada jugador
+const MAX_CONN_PER_IP = 8, MAX_ROOMS = 300, MSG_PER_SEC = 120, MSG_BURST = 240, CHATTY_PER_SEC = 4;
+const connsByIp = new Map();
+const clientIp = req => String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || '?';
+// nombre visible: sin caracteres de control ni espacios de sobra
+const cleanName = n => String(n || '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim().slice(0, 14) || 'Piloto';
+// conexiones muertas (wifi caído, pestaña congelada): se comprueban cada 30 s y se cierran
+setInterval(() => { for (const c of wss.clients) { if (c.isAlive === false) { c.terminate(); continue; } c.isAlive = false; try { c.ping(); } catch { /* ya cerrada */ } } }, 30000);
 const rooms = new Map();
 let nextId = 1, nextShot = 1;
 const ACCESSORIES = ['none', 'cape', 'hat', 'crown'];
@@ -514,8 +522,9 @@ function fire(room, p, kind, o, d, wanted) {
   if (!p.alive || room.state !== 'playing') return false;
   const t = now();
   if (!Array.isArray(o) || !Array.isArray(d) || o.length !== 3 || d.length !== 3) return false;
-  if (dist(o, p.p) > 3.5) o = [...p.p];
-  d = norm(d.map(Number));
+  if (!d.every(Number.isFinite) || Math.hypot(...d) < 1e-6) return false;   // dirección rota (NaN, texto o cero)
+  if (!o.every(Number.isFinite) || dist(o, p.p) > 3.5) o = [...p.p];   // el disparo sale de donde está el jugador
+  d = norm(d);
   let w = 'blaster';
   if (kind === 'b') {
     w = wanted === p.loadout.weapon || wanted === 'blaster' ? wanted : 'blaster';   // solo su arma elegida o el bláster
@@ -776,11 +785,24 @@ function coverSpot(room, b, target) {
 const crossV = (a, c) => [a[1] * c[2] - a[2] * c[1], a[2] * c[0] - a[0] * c[2], a[0] * c[1] - a[1] * c[0]];
 
 // ---------- conexiones ----------
-wss.on('connection', ws => {
+wss.on('connection', (ws, req) => {
   let room = null, me = null;
+  const ip = clientIp(req), nIp = (connsByIp.get(ip) || 0) + 1;
+  if (nIp > MAX_CONN_PER_IP) { ws.close(1008, 'Demasiadas conexiones'); return; }
+  connsByIp.set(ip, nIp);
+  ws.isAlive = true; ws.on('pong', () => { ws.isAlive = true; });
+  ws.on('error', () => {});   // un paquete roto de un cliente no debe tumbar el servidor
+  let tokens = MSG_BURST, lastT = now(), chatty = 0, chattyT = 0;
 
   ws.on('message', raw => {
+    // límite de mensajes: se reponen MSG_PER_SEC por segundo; quien inunda de verdad se desconecta
+    const t0 = now(); tokens = Math.min(MSG_BURST, tokens + (t0 - lastT) / 1000 * MSG_PER_SEC); lastT = t0;
+    if (tokens < 1) { if (tokens < -MSG_BURST) ws.close(1008, 'Demasiados mensajes'); tokens -= 1; return; }
+    tokens -= 1;
     let m; try { m = JSON.parse(raw); } catch { return; }
+    if (!m || typeof m !== 'object' || typeof m.t !== 'string') return;
+    // cambios que se reenvían a toda la sala (aspecto, equipo, ajustes): como mucho unos pocos por segundo
+    if (m.t === 'look' || m.t === 'team' || m.t === 'settings') { if (t0 - chattyT > 1000) { chattyT = t0; chatty = 0; } if (++chatty > CHATTY_PER_SEC) return; }
     if (m.t === 'join' && !me) {
       if (MODES[m.public]) room = findPublicRoom(m.public);   // partida pública del modo elegido
       else if (m.create) {   // sala privada nueva: con el código que haya escrito quien la crea, o uno al azar que no use nadie
@@ -788,17 +810,19 @@ wss.on('connection', ws => {
         if (code && code.length < 3) { send(ws, { t: 'error', msg: 'El código de la sala tiene que tener entre 3 y 6 letras o números.' }); return; }
         if (code && rooms.has(code)) { send(ws, { t: 'error', msg: `El código ${code} ya lo está usando otra sala. Elige otro o genera uno al azar.` }); return; }
         if (!code) do { code = Array.from({ length: 5 }, () => 'ABCDEFGHJKLMNQRSTUVWXYZ23456789'[Math.floor(Math.random() * 30)]).join(''); } while (rooms.has(code));
+        if (rooms.size >= MAX_ROOMS) { send(ws, { t: 'error', msg: 'El servidor está lleno ahora mismo. Prueba en un rato.' }); return; }
         room = newRoom(code); rooms.set(code, room);
       } else {
         const code = String(m.room || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6) || 'HIELO';
         room = rooms.get(code);
         if (!room && m.mustExist) { send(ws, { t: 'error', msg: `No hay ninguna sala con el código ${code}. Revisa el código o crea una sala.` }); return; }
+        if (!room && rooms.size >= MAX_ROOMS) { send(ws, { t: 'error', msg: 'El servidor está lleno ahora mismo. Prueba en un rato.' }); return; }
         if (!room) { room = newRoom(code); rooms.set(code, room); }
       }
       const code = room.code;
       if (humans(room).length >= room.settings.maxPlayers) { send(ws, { t: 'error', msg: `La sala ${code} está llena (${room.settings.maxPlayers} jugadores). Prueba con otro código.` }); room = null; return; }
       me = makePlayer({
-        id: nextId++, ws, bot: false, name: String(m.name || 'Piloto').slice(0, 14),
+        id: nextId++, ws, bot: false, name: cleanName(m.name),
         species: SPECIES.includes(m.species) ? m.species : 'astro',
         color: COLORS.includes(m.color) ? m.color : COLORS[0],
         accessory: ACCESSORIES.includes(m.accessory) ? m.accessory : 'none',
@@ -871,6 +895,7 @@ wss.on('connection', ws => {
   });
 
   ws.on('close', () => {
+    const left = (connsByIp.get(ip) || 1) - 1; if (left > 0) connsByIp.set(ip, left); else connsByIp.delete(ip);
     if (!room || !me) return;
     room.players.delete(me.id);
     bcast(room, { t: 'left', id: me.id });

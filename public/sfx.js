@@ -7,7 +7,6 @@ let profile = 'normal', hrtf = false, hiddenMute = false, curDir = null;
 const masterLevel = () => (muted || hiddenMute ? 0 : 0.9 * mix.master);
 try { muted = localStorage.getItem('gc-silencio') === '1'; } catch { /* sin almacenamiento */ }
 
-export const isMuted = () => muted;
 export function init() {
   if (ctx) { ctx.resume(); return; }
   ctx = new AudioContext();
