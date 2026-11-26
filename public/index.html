@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gravedad Cero</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <script type="importmap">
+    { "imports": {
+        "three": "./vendor/three/three.module.js",
+        "three/addons/": "./vendor/three/addons/",
+        "kit": "./kit/index.js"
+    } }
+  </script>
+</head>
+<body>
+  <!-- Lobby: barra superior con pestañas Jugar / Taquilla; el astronauta en su plataforma en el centro -->
+  <section id="lobby" hidden>
+    <header class="topbar">
+      <h1 class="logo zg mini" aria-label="Gravedad Cero"><span aria-hidden="true"><span class="w"><span style="--i:1;--r:-3deg">G</span><span style="--i:2;--r:-2deg">r</span><span style="--i:3;--r:-1deg">a</span><span style="--i:4;--r:0deg">v</span><span style="--i:5;--r:1deg">e</span><span style="--i:6;--r:2deg">d</span><span style="--i:7;--r:3deg">a</span><span style="--i:8;--r:4deg">d</span></span> <span class="w"><span style="--i:9;--r:-4deg">C</span><span style="--i:10;--r:-3deg">e</span><span style="--i:11;--r:-2deg">r</span><span style="--i:12;--r:-1deg">o</span></span></span></h1>
+      <nav class="tabs" role="tablist" aria-label="Menú">
+        <button type="button" role="tab" id="tabPlay" aria-selected="true" aria-controls="viewPlay">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5-12-7.5Z" fill="currentColor"/></svg>Jugar</button>
+        <button type="button" role="tab" id="tabLocker" aria-selected="false" aria-controls="viewLocker" tabindex="-1">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v18H5V3Zm2 2v14h4V5H7Zm6 0v14h4V5h-4Zm-3 6h1v3h-1v-3Zm3 0h1v3h-1v-3Z" fill="currentColor"/></svg>Taquilla</button>
+        <button type="button" role="tab" id="tabPass" aria-selected="false" aria-controls="viewPass" tabindex="-1">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v4a2 2 0 0 0 0 4v4H3v-4a2 2 0 0 0 0-4V6Zm6 2v2h2V8H9Zm0 4v2h2v-2H9Z" fill="currentColor"/></svg>Pase</button>
+        <button type="button" role="tab" id="tabProfile" aria-selected="false" aria-controls="viewProfile" tabindex="-1">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.4 6.8 19.1l1-5.8L3.5 9.2l5.9-.9L12 3Z" fill="currentColor"/></svg>Perfil</button>
+        <button type="button" role="tab" id="tabSettings" aria-selected="false" aria-controls="settingsModal" tabindex="-1">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Zm8.6 4.9-1.9-.4a6.9 6.9 0 0 1-.6 1.5l1.1 1.6-1.6 1.6-1.6-1.1c-.5.3-1 .5-1.5.6l-.4 1.9h-2.2l-.4-1.9a6.9 6.9 0 0 1-1.5-.6l-1.6 1.1-1.6-1.6 1.1-1.6a6.9 6.9 0 0 1-.6-1.5l-1.9-.4v-2.2l1.9-.4c.1-.5.3-1 .6-1.5L4.3 7.3l1.6-1.6 1.6 1.1c.5-.3 1-.5 1.5-.6l.4-1.9h2.2l.4 1.9c.5.1 1 .3 1.5.6l1.6-1.1 1.6 1.6-1.1 1.6c.3.5.5 1 .6 1.5l1.9.4v2.2Z" fill="currentColor"/></svg>Ajustes</button>
+      </nav>
+    </header>
+
+    <div id="viewPlay" class="view" role="tabpanel" aria-labelledby="tabPlay">
+      <form id="pilotPanel" class="glass" autocomplete="off">
+        <h2 class="ptitle">Tu piloto</h2>
+        <label class="field"><span>Nombre</span><input id="nameIn" maxlength="14" autocomplete="nickname" required placeholder="Escribe tu nombre"></label>
+        <button type="button" id="lvlBox" aria-label="Tu nivel. Abre el pase de piloto"><span class="lvBadge" id="lvlBadge">1</span><span class="lvTxt"><b id="lvlNum">Nivel 1</b><small id="lvlLeft">Te faltan 400 exp. para el nivel 2</small></span><span class="xpBar"><span id="xpFill"></span></span><small class="lvNums" id="lvlNums">0 / 400</small></button>
+        <button type="button" id="lookCard" class="lookCard">
+          <span class="lthumb"><img id="lookThumb" alt="" hidden></span>
+          <span class="ltext"><b id="lookName">Gato</b><small id="lookAcc">Con bufanda</small></span>
+          <span class="lgo">Cambiar look</span>
+        </button>
+      </form>
+
+      <aside id="matchPanel" class="glass">
+        <div id="joinBox">
+          <h3 class="step"><i>1</i>Tipo de partida</h3>
+          <div class="kind" role="radiogroup" aria-label="Tipo de partida">
+            <button type="button" role="radio" id="kindPublic" aria-checked="true">Pública</button>
+            <button type="button" role="radio" id="kindPrivate" aria-checked="false">Privada con amigos</button>
+          </div>
+          <div id="publicBox">
+            <h3 class="step"><i>2</i>Modo de juego</h3>
+            <p class="note">Te metemos en una partida de ese modo con más gente.</p>
+            <div id="modeCards" role="radiogroup" aria-label="Modo de juego">
+              <button type="button" role="radio" class="modeCard" data-mode="ffa" aria-checked="true"><b>Todos contra todos</b><small>Cada uno por su cuenta</small></button>
+              <button type="button" role="radio" class="modeCard" data-mode="tdm" aria-checked="false"><b>Por equipos</b><small>Rojo contra azul</small></button>
+              <button type="button" role="radio" class="modeCard" data-mode="koth" aria-checked="false"><b>Rey de la colina</b><small>Aguanta en la zona</small></button>
+              <button type="button" role="radio" class="modeCard" data-mode="ctf" aria-checked="false"><b>Captura de bandera</b><small>Roba la bandera rival</small></button>
+            </div>
+          </div>
+          <div id="privateBox" hidden>
+            <h3 class="step"><i>2</i>Únete o crea una sala</h3>
+            <label class="field" for="roomIn"><span>¿Te han pasado un código? Escríbelo</span></label>
+            <div class="codeRow">
+              <input id="roomIn" maxlength="6" autocomplete="off" placeholder="CÓDIGO" aria-label="Código de la sala privada">
+              <button type="button" id="joinCodeBtn" class="setBtn">Unirse</button>
+            </div>
+            <div class="orLine"><span>o crea tu sala</span></div>
+            <label class="field" for="newCodeIn"><span>Código de tu sala: invéntalo o genera uno</span></label>
+            <div class="codeRow three">
+              <input id="newCodeIn" maxlength="6" autocomplete="off" placeholder="MISALA" aria-label="Código para tu sala nueva">
+              <button type="button" id="randCodeBtn" class="setBtn" title="Generar un código al azar">Al azar</button>
+              <button type="button" id="createBtn" class="setBtn primary">Crear</button>
+            </div>
+            <p class="note">Pásales el código a tus amigos. Quien crea la sala elige modo, mapa y reglas.</p>
+          </div>
+        </div>
+        <div id="roomBox" hidden>
+          <h2 class="ptitle" id="roomTitle">Sala</h2>
+          <div id="codeBox" hidden>
+            <span><small>Código para tus amigos</small><b id="codeVal"></b></span>
+            <button type="button" id="copyCode" class="setBtn">Copiar</button>
+          </div>
+          <h3 id="rosterHead" class="rosterHead"></h3>
+          <ul id="roster"></ul>
+          <div id="teamBox" hidden><button type="button" id="teamBtn" class="setBtn">Cambiar de equipo</button></div>
+          <div id="settingsBox">
+            <h3>Ajustes de la partida</h3>
+            <label class="row modeRow">Modo de juego <select id="setMode" aria-label="Modo de juego"><option value="ffa">Todos contra todos</option><option value="tdm">Por equipos</option><option value="koth">Rey de la colina</option><option value="ctf">Captura de bandera</option></select></label>
+            <label class="row">Rellenar con bots <input type="checkbox" id="setBots"></label>
+            <label class="row">Jugadores máximos <output id="maxOut"></output>
+              <input type="range" id="setMax" min="2" max="12" step="1"></label>
+            <label class="row">Derribos para ganar <output id="killOut"></output>
+              <input type="range" id="setKills" min="5" max="50" step="1"></label>
+            <label class="row">Tiempo límite <output id="minOut"></output>
+              <input type="range" id="setMin" min="2" max="20" step="1"></label>
+          </div>
+          <p id="settingsRead" class="note"></p>
+          <button type="button" id="exitRoomBtn" class="setBtn">Salir de la sala</button>
+        </div>
+        <figure id="mapCard">
+          <h3 class="step" id="mapStep" hidden><i>3</i>Mapa</h3>
+          <img id="mapImg" alt="" hidden>
+          <b id="mapName" hidden>Asteroides helados</b>
+          <!-- selector de mapas: la foto de cada mapa con su nombre (el select queda oculto y guarda el valor) -->
+          <div id="mapPicker" role="radiogroup" aria-label="Mapa"></div>
+          <p id="mapRotate" class="note" hidden>En las partidas públicas el mapa cambia en cada partida.</p>
+          <select id="setMap" aria-hidden="true" tabindex="-1" hidden><option value="hielo">Asteroides helados</option><option value="chatarra">Chatarrería orbital</option><option value="luna">Base lunar</option><option value="marte">Cañones de Marte</option><option value="alien">Planeta alienígena</option><option value="anillo">Anillo de gas</option></select>
+        </figure>
+      </aside>
+
+      <div id="playBox">
+        <button id="playBtn" class="play" type="button">Jugar</button>
+        <p id="playHint"></p>
+        <p id="joinError" class="error" role="alert"></p>
+      </div>
+    </div>
+
+    <!-- Pase gratuito: el camino de niveles con las recompensas de cada uno -->
+    <div id="viewPass" class="view" role="tabpanel" aria-labelledby="tabPass" hidden>
+      <aside id="passInfo" class="glass" aria-live="polite">
+        <h2 class="ptitle">Pase de piloto</h2>
+        <p class="note">Gratis. Subes de nivel jugando partidas y cada recompensa se desbloquea sola.</p>
+        <div class="passLv"><b id="passLevel">Nivel 1</b><small id="passXpText"></small><div class="xpBar"><span id="passXpFill"></span></div></div>
+        <div id="passPick"></div>
+      </aside>
+      <section id="passPanel" aria-label="Recompensas del pase">
+        <ol id="passTrack"></ol>
+      </section>
+    </div>
+
+    <!-- Perfil: nivel, experiencia, estadísticas y lo próximo que se desbloquea -->
+    <div id="viewProfile" class="view" role="tabpanel" aria-labelledby="tabProfile" hidden>
+      <section id="profilePanel" class="glass">
+        <h2 class="ptitle">Tu perfil</h2>
+        <div class="lvlHead"><b id="pfLevel">Nivel 1</b><small id="pfXpText"></small></div>
+        <div class="xpBar big"><span id="pfXpFill"></span></div>
+        <h3 class="pfSub">Estadísticas</h3>
+        <dl id="pfStats" class="pfStats"></dl>
+        <h3 class="pfSub">Próximos desbloqueos</h3>
+        <ul id="pfNext" class="pfNext"></ul>
+      </section>
+    </div>
+
+    <!-- Taquilla: huecos a la izquierda, estante de objetos a la derecha, el astronauta en el centro -->
+    <div id="viewLocker" class="view" role="tabpanel" aria-labelledby="tabLocker" hidden>
+      <nav id="slots" aria-label="Partes del look">
+        <h2 class="ptitle">Taquilla</h2>
+        <button type="button" class="slot" data-cat="species" aria-pressed="true"><span class="sthumb"><img alt="" hidden></span><span class="stext"><small>Especie</small><b></b></span></button>
+        <button type="button" class="slot" data-cat="acc" aria-pressed="false"><span class="sthumb"><img alt="" hidden></span><span class="stext"><small>Accesorio</small><b></b></span></button>
+        <button type="button" class="slot" data-cat="color" aria-pressed="false"><span class="sthumb swatch"></span><span class="stext"><small>Traje</small><b></b></span></button>
+        <button type="button" class="slot" data-cat="weapon" aria-pressed="false"><span class="sthumb gear" data-icon="weapon"></span><span class="stext"><small>Arma</small><b></b></span></button>
+        <button type="button" class="slot" data-cat="ability" aria-pressed="false"><span class="sthumb gear" data-icon="ability"></span><span class="stext"><small>Habilidad (V)</small><b></b></span></button>
+      </nav>
+      <section id="shelf" aria-labelledby="shelfTitle">
+        <header><h2 id="shelfTitle" class="ptitle">Especie</h2><p id="shelfCount" class="note"></p></header>
+        <div id="shelfGrid" role="radiogroup" aria-labelledby="shelfTitle"></div>
+      </section>
+      <div id="lockerBox">
+        <div class="spinRow">
+          <button type="button" class="spinBtn" id="spinLeft" aria-label="Girar a la izquierda"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5a7 7 0 1 1-6.6 9.3l1.9-.6A5 5 0 1 0 12 7v3L7.5 6 12 2v3Z" fill="currentColor"/></svg></button>
+          <span>Arrastra para girarlo</span>
+          <button type="button" class="spinBtn" id="spinRight" aria-label="Girar a la derecha"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5a7 7 0 1 0 6.6 9.3l-1.9-.6A5 5 0 1 1 12 7v3l4.5-4L12 2v3Z" fill="currentColor"/></svg></button>
+        </div>
+        <button id="lockerDone" class="play" type="button">Listo</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- HUD: paneles de cabina con esquinas cortadas -->
+  <div id="stormFx" aria-hidden="true"></div>
+  <div id="sandFx" aria-hidden="true"></div>
+  <div id="stunFx" aria-hidden="true" hidden></div>
+  <div id="hud" hidden>
+    <div id="crosshair" class="xh circulo" style="--spread:0">
+      <span class="ring"></span><span class="dot"></span><i></i><i></i><i></i><i></i>
+    </div>
+    <div id="hitmark"></div>
+    <div id="dmgRing" aria-hidden="true"></div>
+
+    <section id="radarBox" class="hpanel">
+      <canvas id="radar" width="360" height="360" aria-label="Mapa 3D"></canvas>
+      <ol id="leaders"></ol>
+    </section>
+    <div id="attacker" class="hpanel danger" hidden>
+      <small>Te dispara</small>
+      <div class="atkRow"><span class="dot" id="atkDot"></span><b id="atkName"></b><span id="atkHp"></span></div>
+      <div class="atkBar"><span id="atkFill"></span></div>
+    </div>
+
+    <div id="matchInfo" class="hpanel"><b id="clock">8:00</b><small id="goal">Primero a 15</small>
+      <div id="teamScore" hidden><b class="sc red" id="scRed">0</b><span id="scMid"></span><b class="sc blue" id="scBlue">0</b></div></div>
+    <ul id="feed" aria-live="polite"></ul>
+
+    <dl id="legend">
+      <div><dt>Moverse</dt><dd>WASD</dd></div>
+      <div><dt>Subir / bajar</dt><dd>Espacio · C</dd></div>
+      <div><dt>Sprint</dt><dd>Shift</dd></div>
+      <div><dt>Girar</dt><dd>Q · E</dd></div>
+      <div><dt>Agarrarse</dt><dd>F</dd></div>
+      <div><dt>Apuntar</dt><dd>Clic dcho</dd></div>
+      <div><dt>Carga</dt><dd>V</dd></div>
+      <div><dt>Recargar</dt><dd>R</dd></div>
+      <div><dt>Clasificación</dt><dd>Tab</dd></div>
+    </dl>
+
+    <section id="vitals" class="hpanel">
+      <div id="buffChip" hidden></div>
+      <div class="vrow" id="shieldBar" hidden>
+        <svg class="vicon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3Z" fill="currentColor"/></svg>
+        <div class="seg shield"><span id="shieldFill"></span></div><b id="shieldNum"></b>
+      </div>
+      <div class="vrow">
+        <svg class="vicon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3h4v7h7v4h-7v7h-4v-7H3v-4h7V3Z" fill="currentColor"/></svg>
+        <div class="seg hp bar"><span id="hpFill"></span></div><b id="hpNum">200</b>
+      </div>
+    </section>
+
+    <div id="fuelBox">
+      <svg viewBox="0 0 220 70" aria-hidden="true">
+        <path class="track" d="M15 62 A 130 130 0 0 1 205 62" />
+        <path id="fuelFill" class="fill" d="M15 62 A 130 130 0 0 1 205 62" pathLength="100" />
+      </svg>
+      <b id="fuelText">100%</b><small>Combustible · Shift sprint</small>
+    </div>
+
+    <section id="weapon" class="hpanel">
+      <div id="special" title="Lanzador de cargas (tecla V)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 6.5V3m-3 1h6" stroke="currentColor" stroke-width="2" fill="none"/><circle cx="12" cy="13" r="2.5" fill="currentColor"/></svg>
+        <kbd>V</kbd>
+      </div>
+      <div class="wInfo">
+        <small id="wName">Bláster</small>
+        <div id="ammo"><b id="ammoNum">30</b><span id="ammoMax">/30</span></div>
+      </div>
+    </section>
+
+    <div id="banner" hidden><b id="bannerTitle"></b><small id="bannerSub"></small></div>
+    <div id="xpPops" aria-hidden="true"></div>
+    <div id="xpChip" hidden><b id="xpChipNum">+0</b> exp.</div>
+    <div id="arrows" aria-hidden="true"></div>
+    <p id="grabHint"></p>
+    <p id="edgeWarn" hidden>Límite del mapa</p>
+    <p id="lockHint">Haz clic para controlar la cámara</p>
+    <!-- controles táctiles (móvil y tableta): se activan solos al tocar la pantalla -->
+    <div id="touchUI" hidden>
+      <div id="lookZone" aria-hidden="true"></div>
+      <div id="stickZone" aria-label="Palanca de movimiento"><div id="stickBase"><div id="stickKnob"></div></div></div>
+      <div id="tBtns">
+        <button type="button" class="tb fire" data-act="fire" data-mode="hold" aria-label="Disparar">Disparar</button>
+        <button type="button" class="tb aim" data-act="aim" data-mode="toggle" aria-label="Apuntar">Apuntar</button>
+        <button type="button" class="tb up" data-act="up" data-mode="hold" aria-label="Subir">Subir</button>
+        <button type="button" class="tb down" data-act="down" data-mode="hold" aria-label="Bajar">Bajar</button>
+        <button type="button" class="tb sprint" data-act="sprint" data-mode="hold" aria-label="Turbo">Turbo</button>
+        <button type="button" class="tb grab" data-act="grab" data-mode="tap" aria-label="Agarrarse">Agarrar</button>
+        <button type="button" class="tb charge" data-act="charge" data-mode="tap" aria-label="Lanzar carga">Carga</button>
+        <button type="button" class="tb reload" data-act="reload" data-mode="tap" aria-label="Recargar">Recargar</button>
+        <button type="button" class="tb swap" data-act="swap" data-mode="tap" aria-label="Cambiar de arma">Arma</button>
+        <button type="button" class="tb rollL" data-act="rollL" data-mode="hold" aria-label="Girar a la izquierda">&#10226;</button>
+        <button type="button" class="tb rollR" data-act="rollR" data-mode="hold" aria-label="Girar a la derecha">&#10227;</button>
+      </div>
+    </div>
+
+  </div>
+  <div id="death" hidden><span id="deathWatch" hidden></span><b id="deathBy"></b><small id="deathIn"></small></div>
+  <div id="board" hidden><h3>Clasificación</h3><table id="boardTable"></table></div>
+
+  <!-- Resultados: consola de la nave, con el podio 3D a la izquierda -->
+  <section id="results" hidden>
+    <header class="rhead">
+      <small id="rMap">Informe de combate · Asteroides helados</small>
+      <h2 id="winner"></h2>
+      <p id="resultsSub"></p>
+    </header>
+    <div id="myStats" class="rstats"></div>
+    <div id="rXp" class="rxp" hidden><b id="rXpGain"></b><div class="xpBar"><span id="rXpFill"></span></div><small id="rXpText"></small></div>
+    <ol id="resultsTable" class="rlist"></ol>
+    <footer class="rfoot"><span>Volviendo a la sala</span><div class="back"><span id="backFill"></span></div></footer>
+  </section>
+
+  <!-- Subida de nivel: lo que se ha desbloqueado, con el piloto probándoselo -->
+  <section id="lvlUp" hidden role="dialog" aria-modal="true" aria-labelledby="lvlUpTitle">
+    <div class="luHead"><span class="lvBadge big" id="lvlUpBadge">2</span><div><small>Has subido de nivel</small><h2 id="lvlUpTitle">Nivel 2</h2></div></div>
+    <p class="note" id="lvlUpNote">Pulsa una recompensa para verla en tu piloto.</p>
+    <div id="lvlUpList" class="luList"></div>
+    <div class="luFoot"><button type="button" id="lvlUpWear" class="btn">Ponérmelo</button><button type="button" id="lvlUpOk" class="primary">Seguir</button></div>
+  </section>
+
+  <!-- Ajustes del jugador -->
+  <button id="gearBtn" type="button" aria-label="Ajustes" title="Ajustes">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Zm8.6 4.9-1.9-.4a6.9 6.9 0 0 1-.6 1.5l1.1 1.6-1.6 1.6-1.6-1.1c-.5.3-1 .5-1.5.6l-.4 1.9h-2.2l-.4-1.9a6.9 6.9 0 0 1-1.5-.6l-1.6 1.1-1.6-1.6 1.1-1.6a6.9 6.9 0 0 1-.6-1.5l-1.9-.4v-2.2l1.9-.4c.1-.5.3-1 .6-1.5L4.3 7.3l1.6-1.6 1.6 1.1c.5-.3 1-.5 1.5-.6l.4-1.9h2.2l.4 1.9c.5.1 1 .3 1.5.6l1.6-1.1 1.6 1.6-1.1 1.6c.3.5.5 1 .6 1.5l1.9.4v2.2Z" fill="currentColor"/></svg>
+  </button>
+  <div id="settingsModal" class="panel" role="dialog" aria-labelledby="setTitle" hidden>
+    <h2 id="setTitle">Ajustes</h2>
+    <nav class="setTabs" role="tablist" aria-label="Secciones de ajustes" id="setTabs"></nav>
+    <div id="setBody" class="setGrid"></div>
+    <div class="setFoot">
+      <button id="leaveBtn" class="danger" type="button" hidden>Abandonar partida</button>
+      <button id="closeSettings" class="primary" type="button">Volver a la partida</button>
+    </div>
+  </div>
+
+  <!-- Pantalla de carga: al abrir el juego y al empezar cada partida -->
+  <div id="loader" role="status" aria-live="polite">
+    <div class="ld-sky" aria-hidden="true"></div>
+    <img id="ldMapBg" alt="" hidden><div class="ld-shade" id="ldShade" hidden></div>
+    <div class="ld-center">
+      <div id="ldBoot">
+        <h1 class="logo zg big" aria-label="Gravedad Cero"><span aria-hidden="true"><span class="w"><span style="--i:1;--r:-3deg">G</span><span style="--i:2;--r:-2deg">r</span><span style="--i:3;--r:-1deg">a</span><span style="--i:4;--r:0deg">v</span><span style="--i:5;--r:1deg">e</span><span style="--i:6;--r:2deg">d</span><span style="--i:7;--r:3deg">a</span><span style="--i:8;--r:4deg">d</span></span> <span class="w"><span style="--i:9;--r:-4deg">C</span><span style="--i:10;--r:-3deg">e</span><span style="--i:11;--r:-2deg">r</span><span style="--i:12;--r:-1deg">o</span></span></span></h1>
+        <p class="ld-sub">Todos contra todos entre asteroides helados</p>
+      </div>
+      <div id="ldMatch" hidden>
+        <p class="ld-mode" id="ldMode">Todos contra todos</p>
+        <h2 id="ldMap">Asteroides helados</h2>
+        <p id="ldRules"></p>
+        <ul id="ldPlayers"></ul>
+      </div>
+    </div>
+    <div class="ld-foot">
+      <svg class="ld-track" viewBox="0 0 600 60" aria-hidden="true">
+        <path class="trail" d="M10 46 Q 300 2 590 46" />
+        <path id="ldFill" class="fill" d="M10 46 Q 300 2 590 46" pathLength="100" />
+        <g id="ldShip"><circle r="11" class="hb"/><path class="vz" d="M-7 -2 a7 6 0 0 1 14 0 v2 h-14z"/><circle r="3" cx="-13" cy="3" class="fl"/></g>
+      </svg>
+      <p class="ld-step"><span id="ldStep">Encendiendo motores</span><b id="ldPct">0%</b></p>
+      <p class="ld-tip"><kbd id="ldKey">F</kbd><span id="ldTip">Mantén F junto a una roca para agarrarte y cubrirte.</span></p>
+    </div>
+  </div>
+  <script>
+    // ?perf en la dirección: apunta cada fotograma lento (> 50 ms) con el paso de carga o lo que pasaba en ese momento
+    if (location.search.includes('perf')) (() => {
+      const log = window.__perf = { slow: [], frames: 0, t0: performance.now(), tag: '' };
+      let last = performance.now();
+      (function f() { const n = performance.now(), d = n - last; last = n; log.frames++;
+        if (d > 50) log.slow.push([Math.round(n - log.t0), Math.round(d), log.tag || (document.getElementById('ldStep') || {}).textContent]);
+        requestAnimationFrame(f); })();
+    })();
+    // avance mientras se descargan los módulos: llega hasta 30% sin bloquear; main.js toma el control después
+    (() => { let p = 0; const f = document.getElementById('ldFill'), t = document.getElementById('ldPct');
+      window.__ldTimer = setInterval(() => { p = Math.min(30, p + (30 - p) * 0.06); f.style.strokeDashoffset = 100 - p; t.textContent = Math.round(p) + '%'; }, 120); })();
+  </script>
+  <script type="module" src="main.js"></script>
+</body>
+</html>

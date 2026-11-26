@@ -1,0 +1,9 @@
+# Configuración para Render (Blueprint): servidor web Node con WebSocket, plan gratis
+services:
+  - type: web
+    name: gravedad-cero
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /salud

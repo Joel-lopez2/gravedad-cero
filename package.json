@@ -1,0 +1,14 @@
+{
+  "name": "gravedad-cero",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Shooter todos contra todos en gravedad cero (three.js + ThreeKit + WebSocket)",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node server/server.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}
