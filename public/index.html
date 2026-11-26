@@ -143,6 +143,14 @@
         <dl id="pfStats" class="pfStats"></dl>
         <h3 class="pfSub">Próximos desbloqueos</h3>
         <ul id="pfNext" class="pfNext"></ul>
+        <h3 class="pfSub">Tu código de piloto</h3>
+        <p class="note">Con este código recuperas tu progreso en otro ordenador o Chromebook. Apúntalo y no se lo des a nadie.</p>
+        <div class="codeRow"><code id="pfCode">Conectando…</code><button type="button" id="pfShow">Mostrar</button><button type="button" id="pfCopy">Copiar</button></div>
+        <form id="pfUse" class="codeUse" autocomplete="off">
+          <label for="pfCodeIn">¿Ya tenías un código en otro sitio?</label>
+          <div><input id="pfCodeIn" placeholder="GC-XXXX-XXXX-XXXX-XXXX" maxlength="24" spellcheck="false"><button type="submit">Usar código</button></div>
+        </form>
+        <p class="note" id="pfMsg" role="status"></p>
       </section>
     </div>
 

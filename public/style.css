@@ -911,3 +911,14 @@ body.touch #radarBox { transform: scale(.72); transform-origin: left top; }
 .luFoot button:disabled { opacity: .55; cursor: default; }
 @media (max-width: 760px) { #lvlUp { right: 16px; left: 16px; top: auto; bottom: 16px; transform: none; width: auto; animation: none; } .luList .prew { width: 92px; height: 114px; } }
 @media (prefers-reduced-motion: reduce) { #lvlUp { animation: none; } }
+
+/* ---------- código de piloto (Perfil) ---------- */
+.codeRow { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 4px 0 12px; }
+.codeRow code { flex: 1 1 auto; min-width: 0; padding: 8px 10px; font: 600 15px/1.2 ui-monospace, Consolas, monospace; letter-spacing: .04em;
+  background: rgba(4, 8, 20, .6); border: 1px solid rgba(159, 179, 214, .3); color: var(--text); overflow-wrap: anywhere; }
+.codeRow button, .codeUse button { font-size: 15px; padding: 7px 12px; border-radius: 0; }
+.codeUse { display: grid; gap: 6px; }
+.codeUse label { font: 500 13.5px var(--body); color: var(--muted); }
+.codeUse div { display: flex; gap: 8px; }
+.codeUse input { flex: 1; min-width: 0; font: 600 15px ui-monospace, Consolas, monospace; padding: 7px 10px; text-transform: uppercase; }
+#pfMsg:empty { display: none; }

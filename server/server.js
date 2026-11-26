@@ -9,7 +9,9 @@ import {
   TICK, PLAYER_R, MAX_HP, RESPAWN_MS, BLASTER, CHARGE, MOVE, SPECIES, COLORS, DEFAULT_SETTINGS, MAPS,
   HEAD, BODY, streakBuff, rotate, buildMap, buildDebris, DEBRIS, pushOut, segSphere, segAsteroids, add, sub, scale, dot, len, dist, norm, quatLookDir,
   MODES, KOTH, CTF, modeGoal, WEAPONS, ABILITIES, validLoadout, nearestSurface, FLOOR_Y, FLOOR_R, HAZ, GEYSER, geyserOn, devilPos, spinRing, throughRing,
+  XP, levelFromXp, UNLOCKS, colorLevel,
 } from '../public/shared.js';
+import { initPilots, account, pilotByCode, savePilot } from './pilotos.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, '..', 'public');
@@ -24,6 +26,7 @@ const server = http.createServer((req, res) => {
   let url;
   try { url = decodeURIComponent(req.url.split('?')[0]); } catch { res.writeHead(400).end(); return; }   // dirección mal formada: antes tumbaba el servidor
   if (url === '/salud') { res.writeHead(200, { 'Content-Type': 'text/plain' }).end('ok'); return; }   // comprobación del servicio de hosting
+  if (url === '/api/piloto') { apiPilot(req, res); return; }
   const file = path.normalize(path.join(ROOT, url === '/' ? 'index.html' : url));
   if (!file.startsWith(ROOT)) { res.writeHead(403).end(); return; }
   fs.readFile(file, (err, data) => {
@@ -44,6 +47,21 @@ const server = http.createServer((req, res) => {
   });
 });
 
+// POST /api/piloto { code? } -> { code, profile }: recupera la cuenta con su código o crea una nueva
+function apiPilot(req, res) {
+  const out = (status, o) => res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }).end(JSON.stringify(o));
+  if (req.method !== 'POST') { out(405, { error: 'Solo POST' }); return; }
+  let body = '';
+  req.on('data', c => { body += c; if (body.length > 1024) req.destroy(); });
+  req.on('end', async () => {
+    let code = ''; try { code = String(JSON.parse(body || '{}').code || ''); } catch { /* sin código: cuenta nueva */ }
+    try {
+      const r = await account(code, clientIp(req));
+      if (r.error) out(r.status, { error: r.error }); else out(200, { code: r.code, profile: r.profile });
+    } catch (e) { console.error('cuentas:', e.message); out(503, { error: 'No se pudo abrir tu progreso ahora mismo. Prueba en un momento.' }); }
+  });
+}
+
 const wss = new WebSocketServer({ server, maxPayload: 16 * 1024 });   // ningún mensaje del juego pasa de 1 KB; el límite por defecto era 100 MB
 // límites contra abusos: conexiones por dirección IP, salas a la vez y mensajes por segundo de cada jugador
 const MAX_CONN_PER_IP = 8, MAX_ROOMS = 300, MSG_PER_SEC = 120, MSG_BURST = 240, CHATTY_PER_SEC = 4;
@@ -62,7 +80,18 @@ const send = (ws, m) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(
 const bcast = (room, m) => { const s = JSON.stringify(m); for (const p of room.players.values()) if (!p.bot && p.ws.readyState === 1) p.ws.send(s); };
 const r2 = v => Math.round(v * 100) / 100;
 const now = () => Date.now();
-const MAX_MOVE_SPEED = 75;   // u/s: lanzadera 38, explosiones y empujones más; por encima, imposible
+const MAX_MOVE_SPEED = 75;
+// experiencia ganada en la partida: se suma aquí y se avisa al jugador ("+100 Derribo")
+function giveXp(p, n, why) {
+  if (!p || p.bot || !n) return;
+  p.mxp = (p.mxp || 0) + n;
+  send(p.ws, { t: 'xpg', n, why });
+}
+// nivel de la cuenta y lo que tiene desbloqueado (los invitados sin cuenta, nivel 1)
+const levelOf = p => (p.pilot ? levelFromXp(p.pilot.xp) : 1);
+const canSpecies = (p, s) => SPECIES.includes(s) && (UNLOCKS.species[s] || 1) <= levelOf(p);
+const canAccessory = (p, a) => ACCESSORIES.includes(a) && (UNLOCKS.accessory[a] || 1) <= levelOf(p);
+const canColor = (p, c) => COLORS.includes(c) && colorLevel(COLORS.indexOf(c)) <= levelOf(p);   // u/s: lanzadera 38, explosiones y empujones más; por encima, imposible
 
 function newRoom(code) {
   return { code, players: new Map(), settings: { ...DEFAULT_SETTINGS }, state: 'lobby', adminId: null,
@@ -194,7 +223,7 @@ function startMatch(room) {
   room.debris = buildDebris(room.map);
   room.shots.clear(); room.results = null;
   room.endsAt = now() + room.settings.minutes * 60000;
-  for (const p of room.players.values()) { p.kills = 0; p.deaths = 0; p.assists = 0; p.bestStreak = 0; }
+  for (const p of room.players.values()) { p.kills = 0; p.deaths = 0; p.assists = 0; p.bestStreak = 0; p.mxp = 0; p.mheads = 0; p.zoneT = 0; }
   resetModeState(room);
   resetHazards(room);
   balanceTeams(room);
@@ -218,6 +247,7 @@ function endMatch(room) {
     .sort((a, b) => teamRank(a.team) - teamRank(b.team) || b.kills - a.kills || a.deaths - b.deaths)
     .map(p => ({ id: p.id, name: p.name, color: p.color, species: p.species, accessory: p.accessory || 'none', kills: p.kills, deaths: p.deaths, assists: p.assists || 0, bot: p.bot, best: p.bestStreak || 0, team: p.team || null }));
   bcast(room, roomInfo(room));
+  awardMatch(room);
   clearTimeout(room.timer);
   room.timer = setTimeout(() => {
     room.state = 'lobby'; room.shots.clear();
@@ -229,6 +259,27 @@ function endMatch(room) {
     }
     bcast(room, roomInfo(room));
   }, 10000);
+}
+
+// experiencia y estadísticas de la partida en la cuenta de cada jugador
+function awardMatch(room) {
+  const team = isTeamMode(room), today = new Date().toISOString().slice(0, 10);
+  const top = room.results && room.results[0];
+  for (const p of room.players.values()) {
+    if (p.bot) continue;
+    const won = team ? room.winnerTeam === p.team : !!(top && top.id === p.id);
+    const pl = p.pilot, daily = !!pl && pl.lastDay !== today;
+    const parts = [['Jugar la partida', XP.play], ['En partida', p.mxp || 0], won && ['Victoria', XP.win], daily && ['Primera partida del día', XP.daily]].filter(x => x && x[1]);
+    const gain = parts.reduce((a, x) => a + x[1], 0);
+    if (pl) {
+      pl.xp += gain; pl.lastDay = today;
+      const st = pl.stats; st.matches++; if (won) st.wins++;
+      st.kills += p.kills; st.deaths += p.deaths; st.assists += p.assists || 0; st.best = Math.max(st.best, p.bestStreak || 0);
+      st.heads += p.mheads || 0; st.minutes += room.settings.minutes || 0;
+      savePilot(p.pilotId, pl).catch(e => console.error('guardar progreso:', e.message));
+    }
+    send(p.ws, { t: 'xp', gain, parts, won, saved: !!pl, profile: pl || null });
+  }
 }
 
 // ---------- daño ----------
@@ -265,6 +316,9 @@ function damage(room, target, amount, byId, weapon, head = false) {
       killer.multi = now() < (killer.multiUntil || 0) ? (killer.multi || 1) + 1 : 1;
       killer.multiUntil = now() + 4000;
       ks = killer.streak; mk = killer.multi;
+      giveXp(killer, XP.kill, 'Derribo');
+      if (head) { giveXp(killer, XP.head, 'Tiro a la cabeza'); killer.mheads = (killer.mheads || 0) + 1; }
+      if ([3, 5, 8].includes(ks)) giveXp(killer, XP.streak, `Racha de ${ks}`);
       // al subir de nivel de racha: más daño y escudo extra
       const b = streakBuff(ks);
       if (b.at === ks) {
@@ -277,7 +331,7 @@ function damage(room, target, amount, byId, weapon, head = false) {
     if (target.hurtBy) {
       for (const [id, t] of target.hurtBy) {
         const a = room.players.get(id);
-        if (a && a !== killer && a !== target && now() - t < 8000) { a.assists = (a.assists || 0) + 1; as.push(id); }
+        if (a && a !== killer && a !== target && now() - t < 8000) { a.assists = (a.assists || 0) + 1; as.push(id); giveXp(a, XP.assist, 'Asistencia'); }
       }
       target.hurtBy.clear();
     }
@@ -418,7 +472,11 @@ function stepMode(room, dt) {
       bcast(room, { t: 'zone', owner: null, contested: false, moved: true, idx: i });
     }
     const z = room.map.kothSpots[room.koth.idx], inside = { red: 0, blue: 0 };
-    for (const p of room.players.values()) if (p.alive && p.team && dist(p.p, z.c) < z.r) inside[p.team]++;
+    for (const p of room.players.values()) if (p.alive && p.team && dist(p.p, z.c) < z.r) {
+      inside[p.team]++;
+      p.zoneT = (p.zoneT || 0) + dt;   // cada 5 s dentro de la zona, experiencia
+      if (p.zoneT >= XP.zoneEvery) { p.zoneT -= XP.zoneEvery; giveXp(p, XP.zone, 'En la zona'); }
+    }
     const owner = inside.red && !inside.blue ? 'red' : inside.blue && !inside.red ? 'blue' : null;
     const contested = !!(inside.red && inside.blue);
     if (owner !== room.koth.owner) { room.koth.owner = owner; bcast(room, { t: 'zone', owner, contested }); }
@@ -437,7 +495,7 @@ function stepMode(room, dt) {
         // captura: llevarla a su base mientras su propia bandera está en casa
         if (dist(c.p, room.map.bases[enemy]) < CTF.capRadius && room.flags[enemy].st === 'home') {
           room.score[enemy]++; f.st = 'home'; f.p = [...room.map.bases[t]]; f.carrier = null;
-          bcast(room, { t: 'flag', ev: 'cap', team: t, by: c.id });
+          bcast(room, { t: 'flag', ev: 'cap', team: t, by: c.id }); giveXp(c, XP.capture, 'Captura de bandera');
           bcast(room, roomInfo(room));
           if (room.score[enemy] >= CTF.captures) endMatch(room);
         }
@@ -447,7 +505,7 @@ function stepMode(room, dt) {
       for (const p of room.players.values()) {
         if (!p.alive || !p.team || dist(p.p, f.p) > CTF.touch) continue;
         if (p.team === t) {   // tocar tu bandera caída la devuelve a casa
-          if (f.st === 'dropped') { f.st = 'home'; f.p = [...room.map.bases[t]]; bcast(room, { t: 'flag', ev: 'return', team: t, by: p.id }); }
+          if (f.st === 'dropped') { f.st = 'home'; f.p = [...room.map.bases[t]]; bcast(room, { t: 'flag', ev: 'return', team: t, by: p.id }); giveXp(p, XP.flagReturn, 'Bandera devuelta'); }
         } else if (now() - (p.spawnedAt || 0) > 1500) {
           f.st = 'carried'; f.carrier = p.id; bcast(room, { t: 'flag', ev: 'take', team: t, by: p.id }); break;
         }
@@ -792,7 +850,44 @@ wss.on('connection', (ws, req) => {
   connsByIp.set(ip, nIp);
   ws.isAlive = true; ws.on('pong', () => { ws.isAlive = true; });
   ws.on('error', () => {});   // un paquete roto de un cliente no debe tumbar el servidor
-  let tokens = MSG_BURST, lastT = now(), chatty = 0, chattyT = 0;
+  let tokens = MSG_BURST, lastT = now(), chatty = 0, chattyT = 0, joining = false;
+  function join(m, pl) {
+    if (MODES[m.public]) room = findPublicRoom(m.public);   // partida pública del modo elegido
+    else if (m.create) {   // sala privada nueva: con el código que haya escrito quien la crea, o uno al azar que no use nadie
+      let code = String(m.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+      if (code && code.length < 3) { send(ws, { t: 'error', msg: 'El código de la sala tiene que tener entre 3 y 6 letras o números.' }); return; }
+      if (code && rooms.has(code)) { send(ws, { t: 'error', msg: `El código ${code} ya lo está usando otra sala. Elige otro o genera uno al azar.` }); return; }
+      if (!code) do { code = Array.from({ length: 5 }, () => 'ABCDEFGHJKLMNQRSTUVWXYZ23456789'[Math.floor(Math.random() * 30)]).join(''); } while (rooms.has(code));
+      if (rooms.size >= MAX_ROOMS) { send(ws, { t: 'error', msg: 'El servidor está lleno ahora mismo. Prueba en un rato.' }); return; }
+      room = newRoom(code); rooms.set(code, room);
+    } else {
+      const code = String(m.room || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6) || 'HIELO';
+      room = rooms.get(code);
+      if (!room && m.mustExist) { send(ws, { t: 'error', msg: `No hay ninguna sala con el código ${code}. Revisa el código o crea una sala.` }); return; }
+      if (!room && rooms.size >= MAX_ROOMS) { send(ws, { t: 'error', msg: 'El servidor está lleno ahora mismo. Prueba en un rato.' }); return; }
+      if (!room) { room = newRoom(code); rooms.set(code, room); }
+    }
+    const code = room.code;
+    if (humans(room).length >= room.settings.maxPlayers) { send(ws, { t: 'error', msg: `La sala ${code} está llena (${room.settings.maxPlayers} jugadores). Prueba con otro código.` }); room = null; return; }
+    me = makePlayer({
+      pilot: pl ? pl.profile : null, pilotId: pl ? pl.id : null,
+      id: nextId++, ws, bot: false, name: cleanName(m.name),
+      species: 'astro', color: COLORS[0], accessory: 'none',
+      loadout: validLoadout(m.loadout),
+    });
+    // aspecto: solo lo que tiene desbloqueado en su cuenta
+    if (canSpecies(me, m.species)) me.species = m.species;
+    if (canColor(me, m.color)) me.color = m.color;
+    if (canAccessory(me, m.accessory)) me.accessory = m.accessory;
+    if (isTeamMode(room)) me.team = smallerTeam(room);
+    room.players.set(me.id, me);
+    if (!room.adminId && !room.public) room.adminId = me.id;
+    send(ws, { t: 'welcome', id: me.id });
+    schedulePublicStart(room);
+    if (room.state === 'playing') { spawn(room, me); fillBots(room); }
+    bcast(room, roomInfo(room));
+    return;
+  }
 
   ws.on('message', raw => {
     // límite de mensajes: se reponen MSG_PER_SEC por segundo; quien inunda de verdad se desconecta
@@ -804,37 +899,9 @@ wss.on('connection', (ws, req) => {
     // cambios que se reenvían a toda la sala (aspecto, equipo, ajustes): como mucho unos pocos por segundo
     if (m.t === 'look' || m.t === 'team' || m.t === 'settings') { if (t0 - chattyT > 1000) { chattyT = t0; chatty = 0; } if (++chatty > CHATTY_PER_SEC) return; }
     if (m.t === 'join' && !me) {
-      if (MODES[m.public]) room = findPublicRoom(m.public);   // partida pública del modo elegido
-      else if (m.create) {   // sala privada nueva: con el código que haya escrito quien la crea, o uno al azar que no use nadie
-        let code = String(m.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
-        if (code && code.length < 3) { send(ws, { t: 'error', msg: 'El código de la sala tiene que tener entre 3 y 6 letras o números.' }); return; }
-        if (code && rooms.has(code)) { send(ws, { t: 'error', msg: `El código ${code} ya lo está usando otra sala. Elige otro o genera uno al azar.` }); return; }
-        if (!code) do { code = Array.from({ length: 5 }, () => 'ABCDEFGHJKLMNQRSTUVWXYZ23456789'[Math.floor(Math.random() * 30)]).join(''); } while (rooms.has(code));
-        if (rooms.size >= MAX_ROOMS) { send(ws, { t: 'error', msg: 'El servidor está lleno ahora mismo. Prueba en un rato.' }); return; }
-        room = newRoom(code); rooms.set(code, room);
-      } else {
-        const code = String(m.room || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6) || 'HIELO';
-        room = rooms.get(code);
-        if (!room && m.mustExist) { send(ws, { t: 'error', msg: `No hay ninguna sala con el código ${code}. Revisa el código o crea una sala.` }); return; }
-        if (!room && rooms.size >= MAX_ROOMS) { send(ws, { t: 'error', msg: 'El servidor está lleno ahora mismo. Prueba en un rato.' }); return; }
-        if (!room) { room = newRoom(code); rooms.set(code, room); }
-      }
-      const code = room.code;
-      if (humans(room).length >= room.settings.maxPlayers) { send(ws, { t: 'error', msg: `La sala ${code} está llena (${room.settings.maxPlayers} jugadores). Prueba con otro código.` }); room = null; return; }
-      me = makePlayer({
-        id: nextId++, ws, bot: false, name: cleanName(m.name),
-        species: SPECIES.includes(m.species) ? m.species : 'astro',
-        color: COLORS.includes(m.color) ? m.color : COLORS[0],
-        accessory: ACCESSORIES.includes(m.accessory) ? m.accessory : 'none',
-        loadout: validLoadout(m.loadout),
-      });
-      if (isTeamMode(room)) me.team = smallerTeam(room);
-      room.players.set(me.id, me);
-      if (!room.adminId && !room.public) room.adminId = me.id;
-      send(ws, { t: 'welcome', id: me.id });
-      schedulePublicStart(room);
-      if (room.state === 'playing') { spawn(room, me); fillBots(room); }
-      bcast(room, roomInfo(room));
+      if (joining) return;
+      joining = true;
+      pilotByCode(m.pilot).catch(() => null).then(pl => { joining = false; if (ws.readyState === 1 && !me) join(m, pl); });
       return;
     }
     if (!me || !room) return;
@@ -861,9 +928,9 @@ wss.on('connection', (ws, req) => {
         if (room.adminId === me.id && room.state === 'lobby') startMatch(room);
         break;
       case 'look': // cambiar personaje en la sala
-        if (SPECIES.includes(m.species)) me.species = m.species;
-        if (COLORS.includes(m.color)) me.color = m.color;
-        if (ACCESSORIES.includes(m.accessory)) me.accessory = m.accessory;
+        if (canSpecies(me, m.species)) me.species = m.species;
+        if (canColor(me, m.color)) me.color = m.color;
+        if (canAccessory(me, m.accessory)) me.accessory = m.accessory;
         if (m.loadout && room.state !== 'playing') me.loadout = validLoadout(m.loadout);   // el equipamiento se cambia fuera de la partida
         bcast(room, roomInfo(room));
         break;
@@ -935,4 +1002,6 @@ setInterval(() => {
   }
 }, TICK * 1000);
 
-server.listen(PORT, () => console.log(`Gravedad cero listo en http://localhost:${PORT}`));
+initPilots().then(where => {
+  server.listen(PORT, () => console.log(`Gravedad cero listo en http://localhost:${PORT} (progreso en ${where})`));
+}).catch(e => { console.error('No se pudo abrir el almacén de progreso:', e.message); process.exit(1); });

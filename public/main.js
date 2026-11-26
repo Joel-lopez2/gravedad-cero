@@ -1944,7 +1944,7 @@ let leaving = false;
 function connect() {
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   ws = new WebSocket(`${proto}://${location.host}`);
-  ws.onopen = () => ws.send(JSON.stringify({ t: 'join', loadout: me.loadout, name: publicName(), ...(playKind === 'public' ? { public: publicMode } : joinHow === 'create' ? { create: true, code: $('newCodeIn').value.trim() } : { room: $('roomIn').value.trim(), mustExist: true }), species: me.species, color: me.color, accessory: me.accessory }));
+  ws.onopen = async () => { await Promise.race([accountReady, new Promise(r => setTimeout(r, 4000))]); if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'join', pilot: pilotCode, loadout: me.loadout, name: publicName(), ...(playKind === 'public' ? { public: publicMode } : joinHow === 'create' ? { create: true, code: $('newCodeIn').value.trim() } : { room: $('roomIn').value.trim(), mustExist: true }), species: me.species, color: me.color, accessory: me.accessory })); };
   ws.onmessage = e => onMsg(JSON.parse(e.data));
   ws.onclose = () => { if (leaving) { leaving = false; return; } if (me.id) { $('joinError').textContent = 'Se perdió la conexión con el servidor. Recarga la página para volver.'; } me.id = null; room = null; renderScreens(); };
   ws.onerror = () => { $('joinError').textContent = 'No se pudo conectar con el servidor. Comprueba que está arrancado.'; };
@@ -1954,6 +1954,8 @@ const sendMsg = o => ws && ws.readyState === 1 && ws.send(JSON.stringify(o));
 function onMsg(m) {
   switch (m.t) {
     case 'welcome': me.id = m.id; break;
+    case 'xpg': gainXp(m.n, m.why); break;   // "+100 Derribo" (lo decide el servidor)
+    case 'xp': onMatchXp(m); break;
     case 'error': $('joinError').textContent = m.msg; ws.close(); break;
     case 'room': onRoom(m); break;
     case 'spawn': onSpawn(m); break;
@@ -2017,10 +2019,9 @@ function onRoom(m) {
     shots.clear();
     releasePointer();
   }
-  if (m.state === 'playing' && prev !== 'playing') { matchHeads = 0; resetMatchXp(); $('rXp').hidden = true; showMatchLoader(); }
+  if (m.state === 'playing' && prev !== 'playing') { resetMatchXp(); $('rXp').hidden = true; showMatchLoader(); }
   if (m.state === 'lobby' && prev !== 'lobby') setTimeout(showLevelUp, 400);
-  if (m.state === 'ended' && m.results) awardMatch(m);
-  else if (m.state === 'playing' && matchLoading) renderLoaderPlayers();
+  if (m.state === 'playing' && matchLoading) renderLoaderPlayers();
   if (m.state === 'ended' && prev !== 'ended') {
     releasePointer();
     if (m.results && m.results[0] && m.results[0].id === me.id) S.play('win');
@@ -2287,8 +2288,6 @@ function onHit(m) {
   }
 }
 function onKill(m) {
-  if (m.k === me.id && m.head) matchHeads++;
-  xpFromKill(m);
   const killer = m.k === me.id ? { name: 'Tú' } : playerInfo(m.k);
   const victim = m.v === me.id ? { name: 'a ti' } : playerInfo(m.v);
   const li = document.createElement('li');
@@ -3408,7 +3407,6 @@ game.update(dt => {
     if (idx !== zoneVis.idx) { zoneVis.idx = idx; zoneVis.pop = 0; zoneVis.zg.position.set(...spot.c); zoneVis.tag.position.set(spot.c[0], spot.c[1] + spot.r + 1.5, spot.c[2]); }
     zoneVis.pop = Math.min(1, zoneVis.pop + dt * 2.5);   // aparece creciendo en el sitio nuevo
     zoneVis.zg.scale.setScalar(spot.r * (1 - Math.pow(1 - zoneVis.pop, 3)));
-    xpInZone(dt, spot);
   }
   if (flagVis && modeState && modeState.f) {
     ['red', 'blue'].forEach((t, i) => {
@@ -3448,8 +3446,6 @@ function updateTeamHud() {
 }
 // avisos de bandera y de zona
 function onFlag(m) {
-  if (m.by === me.id && m.ev === 'cap') gainXp(XP.capture, 'Captura de bandera');
-  if (m.by === me.id && m.ev === 'return') gainXp(XP.flagReturn, 'Bandera devuelta');
   const who = m.by === me.id ? 'Tú' : playerInfo(m.by)?.name || 'Alguien';
   const flagOf = `la bandera ${m.team === 'red' ? 'roja' : 'azul'}`;
   const mine = m.team === myTeam();
@@ -3765,6 +3761,55 @@ const profile = (() => {
 })();
 const saveProfile = () => localSet(PROFILE_KEY, JSON.stringify(profile));
 const playerLevel = () => levelFromXp(profile.xp);
+// ---------- cuenta del piloto: el progreso vive en el servidor; aquí solo queda una copia para enseñarlo rápido ----------
+const ACCOUNT_KEY = 'gc-cuenta';
+let pilotCode = localGet(ACCOUNT_KEY) || '', codeShown = false, accountNote = '';
+async function openAccount(code) {
+  const r = await fetch('/api/piloto', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) });
+  let j = {}; try { j = await r.json(); } catch { /* respuesta vacía */ }
+  if (!r.ok) { const e = new Error(j.error || 'No se pudo conectar con el servidor.'); e.status = r.status; throw e; }
+  return j;
+}
+function applyServerProfile(p) {
+  profile.xp = p.xp; profile.lastDay = p.lastDay; profile.stats = { ...profile.stats, ...p.stats };
+  saveProfile(); renderLevel();
+  if (curTab === 'profile') renderProfile();
+  if (curTab === 'pass') renderPass();
+  if (curTab === 'locker') renderLocker();
+}
+function useAccount(j) {
+  pilotCode = j.code; localSet(ACCOUNT_KEY, pilotCode);
+  applyServerProfile(j.profile); renderAccount();
+}
+const accountReady = (async () => {
+  try {
+    try { useAccount(await openAccount(pilotCode)); }
+    catch (e) {
+      if (e.status !== 404 || !pilotCode) throw e;
+      useAccount(await openAccount(''));   // el código guardado ya no existe: cuenta nueva
+      accountNote = 'Tu código guardado ya no existía, así que tienes una cuenta nueva.';
+    }
+  } catch (e) { accountNote = e.message; }
+  renderAccount();
+})();
+function renderAccount() {
+  $('pfCode').textContent = !pilotCode ? 'Sin conexión con el servidor' : codeShown ? pilotCode : 'GC-••••-••••-••••-••••';
+  $('pfShow').textContent = codeShown ? 'Ocultar' : 'Mostrar';
+  $('pfShow').disabled = $('pfCopy').disabled = !pilotCode;
+  $('pfMsg').textContent = accountNote;
+}
+$('pfShow').addEventListener('click', () => { codeShown = !codeShown; renderAccount(); });
+$('pfCopy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(pilotCode); accountNote = 'Código copiado.'; } catch { codeShown = true; accountNote = 'No se pudo copiar: apúntalo a mano.'; }
+  renderAccount();
+});
+$('pfUse').addEventListener('submit', async e => {
+  e.preventDefault();
+  const code = $('pfCodeIn').value.trim(); if (!code) return;
+  try { useAccount(await openAccount(code)); $('pfCodeIn').value = ''; codeShown = false; accountNote = 'Listo: ya estás jugando con esa cuenta.'; }
+  catch (err) { accountNote = err.message; }
+  renderAccount();
+});
 function unlockLevel(cat, v) {
   if (cat === 'color') return colorLevel(COLORS.indexOf(v));
   if (cat === 'species') return UNLOCKS.species[v] || 1;
@@ -3869,9 +3914,9 @@ $('passTrack').addEventListener('click', e => {
 renderLevel();   // tarjeta de nivel del lobby al arrancar
 
 // ---------- experiencia durante la partida: avisos "+100 Derribo" junto a la mira y contador ----------
-const liveXp = { total: 0, zoneT: 0 };
+const liveXp = { total: 0 };
 function resetMatchXp() {
-  liveXp.total = 0; liveXp.zoneT = 0;
+  liveXp.total = 0;
   $('xpChipNum').textContent = '+0'; $('xpChip').hidden = true; $('xpPops').innerHTML = '';
 }
 function gainXp(n, why) {
@@ -3884,21 +3929,6 @@ function gainXp(n, why) {
   $('xpPops').prepend(el);
   while ($('xpPops').children.length > 4) $('xpPops').lastChild.remove();
   setTimeout(() => el.remove(), 2200);
-}
-function xpFromKill(m) {
-  if (m.k === me.id && m.v !== me.id) {
-    gainXp(XP.kill, 'Derribo');
-    if (m.head) gainXp(XP.head, 'Tiro a la cabeza');
-    if ([3, 5, 8].includes(m.ks)) gainXp(XP.streak, `Racha de ${m.ks}`);
-  }
-  if (Array.isArray(m.as) && m.as.includes(me.id)) gainXp(XP.assist, 'Asistencia');
-}
-// rey de la colina: cada 5 s dentro de la zona
-function xpInZone(dt, spot) {
-  if (!room || room.state !== 'playing' || !me.alive || !spot) return;
-  if (me.pos.distanceTo(new THREE.Vector3(...spot.c)) >= spot.r) return;
-  liveXp.zoneT += dt;
-  if (liveXp.zoneT >= XP.zoneEvery) { liveXp.zoneT -= XP.zoneEvery; gainXp(XP.zone, 'En la zona'); }
 }
 
 // ---------- pantalla de subida de nivel: lo desbloqueado, con el piloto del lobby probándoselo ----------
@@ -3940,28 +3970,19 @@ function closeLevelUp() { $('lvlUp').hidden = true; lvlView = null; renderLevel(
 $('lvlUpOk').addEventListener('click', closeLevelUp);
 $('lvlUp').addEventListener('keydown', e => { if (e.key === 'Escape') closeLevelUp(); });
 
-// tiros a la cabeza que derriban en esta partida (para las estadísticas)
-let matchHeads = 0, awardedMatch = '';
-function awardMatch(r) {
-  const key = `${r.code}-${r.endsAt}`; if (awardedMatch === key) return; awardedMatch = key;
-  const res = r.results || [], mine = res.find(p => p.id === me.id); if (!mine) return;
-  const team = MODES[r.settings.mode]?.team, won = team ? r.winnerTeam === mine.team : res[0] && res[0].id === me.id;
-  const today = new Date().toISOString().slice(0, 10), daily = profile.lastDay !== today;
-  const before = playerLevel(), gain = XP.play + liveXp.total + (won ? XP.win : 0) + (daily ? XP.daily : 0);
-  profile.lastDay = today;
-  profile.xp += gain;
-  const st = profile.stats; st.matches++; if (won) st.wins++; st.kills += mine.kills; st.deaths += mine.deaths; st.assists += mine.assists || 0;
-  st.best = Math.max(st.best, mine.best || 0); st.heads += matchHeads; st.minutes += r.settings.minutes || 0;
-  saveProfile();
+// fin de partida: el servidor manda la experiencia ganada y el progreso ya guardado en la cuenta
+function onMatchXp(m) {
+  const before = playerLevel();
+  if (m.profile) applyServerProfile(m.profile);
   const after = playerLevel(), { k, into, need } = xpProgress();
-  $('rXp').hidden = false; $('rXpGain').textContent = `+${gain} de experiencia`;
-  $('rXpGain').title = [`Jugar +${XP.play}`, liveXp.total ? `En partida +${liveXp.total}` : '', won ? `Victoria +${XP.win}` : '', daily ? `Primera partida del día +${XP.daily}` : ''].filter(Boolean).join(', ');
-  $('rXpFill').style.width = `${Math.round(k * 100)}%`; $('rXpText').textContent = after > before ? `¡Subes al nivel ${after}!` : `Nivel ${after}: ${into} / ${need}`;
+  $('rXp').hidden = false; $('rXpGain').textContent = `+${m.gain} de experiencia`;
+  $('rXpGain').title = (m.parts || []).map(([why, n]) => `${why} +${n}`).join(', ');
+  $('rXpFill').style.width = `${Math.round(k * 100)}%`;
+  $('rXpText').textContent = !m.saved ? 'Sin cuenta conectada: esta partida no se ha guardado' : after > before ? `¡Subes al nivel ${after}!` : `Nivel ${after}: ${into} / ${need}`;
   if (after > before) {
     pendingLevelUp = { from: before, to: after };
     setTimeout(() => showBanner(`¡Nivel ${after}!`, 'Al volver a la sala verás lo que has desbloqueado', true), 600);
   }
-  renderLevel();
 }
 
 // ---------- taquilla: huecos (especie, accesorio, traje) y estante con los objetos ----------
