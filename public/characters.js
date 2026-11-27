@@ -390,7 +390,7 @@ const HEADS = {
 // con su lado mayor = 1; aquí se encaja en el sitio de la cabeza. El cuerpo, los brazos y las piernas siguen en código.
 export const CHAR_MODELS = {};
 export const HEAD_FIT = {   // [tamaño, altura, giro en Y] por especie (los alienígenas van dentro de la burbuja de cristal)
-  astro: [1.0, 0.02, 0], piloto: [0.98, 0.02, 0], droide: [0.9, 0.04, -Math.PI / 2], dron: [0.9, 0.04, Math.PI], mecha: [0.95, 0.04, 0],
+  astro: [1.0, 0.02, 0], piloto: [0.98, 0.02, 0], droide: [0.9, 0.04, Math.PI], dron: [0.9, 0.04, Math.PI], mecha: [0.95, 0.04, 0],
   gris: [0.66, 0.04, 0], ciclope: [0.66, 0.04, Math.PI], pulpo: [0.7, 0.0, 0], gelatina: [0.68, 0.02, 0], insecto: [0.7, 0.04, 0], reptil: [0.68, 0.02, 0],
 };
 function headModel(species) {
@@ -546,6 +546,50 @@ export function buildBlaster(color) {
   p.add(g.tor(0.045, 0.01, 10), 'hard', '#3a404c', [0, 0.02, -0.06], [0, Math.PI / 2, 0]);  // guardamonte
   const object = p.build('blaster');
   const muzzle = new THREE.Object3D(); muzzle.position.set(0, 0.1, -0.56); object.add(muzzle);
+  object.userData.color = color;
+  return { object, muzzle };
+}
+// Francotirador y escopeta hechos en código con el mismo estilo que el bláster (piezas nítidas con relieve).
+// Los modelos de TRELLIS se veían borrosos de cerca en primera persona. Misma referencia que el bláster:
+// la empuñadura en el origen, el cañón hacia -Z y la boca hacia (0, 0.1, -0.56); el arma crece hacia atrás.
+export function buildSniper(color) {
+  const g = geo(), p = new Part();
+  p.add(g.box(0.09, 0.12, 0.46, 0.022), 'hard', '#2c313c', [0, 0.1, 0.02]);            // cajón de mecanismos
+  p.add(g.box(0.095, 0.035, 0.3, 0.012), 'hard', color, [0, 0.172, 0.0]);              // franja de color
+  p.add(g.cyl(0.02, 0.024, 0.42, 14), 'hard', '#b9c2d0', [0, 0.11, -0.39], [Math.PI / 2, 0, 0]);   // cañón largo
+  p.add(g.cyl(0.03, 0.03, 0.1, 14), 'hard', '#3a404c', [0, 0.11, -0.25], [Math.PI / 2, 0, 0]);     // guardamanos
+  p.add(g.box(0.055, 0.05, 0.07, 0.012), 'hard', '#1a1d24', [0, 0.11, -0.585]);        // freno de boca
+  p.add(g.cyl(0.036, 0.036, 0.28, 16), 'hard', '#1a1d24', [0, 0.245, -0.01], [Math.PI / 2, 0, 0]);  // mira telescópica
+  p.add(g.cyl(0.044, 0.036, 0.05, 16), 'hard', '#1a1d24', [0, 0.245, -0.17], [Math.PI / 2, 0, 0]);  // parasol de la mira
+  p.add(g.tor(0.034, 0.008, 16), 'glow', lit('#6ff3ff', 2.2), [0, 0.245, -0.195]);     // lente
+  p.add(g.box(0.03, 0.06, 0.03, 0.008), 'hard', '#3a404c', [0, 0.2, -0.08]);           // soportes de la mira
+  p.add(g.box(0.03, 0.06, 0.03, 0.008), 'hard', '#3a404c', [0, 0.2, 0.08]);
+  p.add(g.box(0.07, 0.13, 0.24, 0.03), 'hard', '#3a404c', [0, 0.075, 0.36]);           // culata
+  p.add(g.box(0.075, 0.04, 0.16, 0.012), 'hard', color, [0, 0.155, 0.34]);             // apoyo de la mejilla
+  p.add(g.box(0.06, 0.13, 0.07, 0.015), 'hard', '#1f232b', [0, 0.0, -0.13], [-0.12, 0, 0]);   // cargador
+  p.add(g.cyl(0.022, 0.022, 0.14, 10), 'glow', lit('#6ff3ff', 1.8), [0.05, 0.1, 0.06], [Math.PI / 2, 0, 0]);   // célula de energía
+  p.add(g.box(0.066, 0.17, 0.075, 0.02), 'soft', '#1f232b', [0, -0.02, 0.06], [0.28, 0, 0]);   // empuñadura
+  p.add(g.tor(0.045, 0.01, 10), 'hard', '#3a404c', [0, 0.02, -0.02], [0, Math.PI / 2, 0]);    // guardamonte
+  const object = p.build('francotirador');
+  const muzzle = new THREE.Object3D(); muzzle.position.set(0, 0.11, -0.62); object.add(muzzle);
+  return { object, muzzle };
+}
+export function buildShotgun(color) {
+  const g = geo(), p = new Part();
+  p.add(g.box(0.13, 0.13, 0.32, 0.03), 'hard', '#2c313c', [0, 0.1, -0.04]);            // cuerpo ancho
+  p.add(g.box(0.135, 0.04, 0.24, 0.014), 'hard', color, [0, 0.172, -0.06]);            // franja de color
+  for (const x of [-0.032, 0.032]) {
+    p.add(g.cyl(0.03, 0.03, 0.34, 14), 'hard', '#b9c2d0', [x, 0.115, -0.37], [Math.PI / 2, 0, 0]);   // dos cañones
+    p.add(g.tor(0.03, 0.008, 14), 'glow', lit('#ff9a52', 2.2), [x, 0.115, -0.545]);    // bocas
+  }
+  p.add(g.box(0.1, 0.08, 0.17, 0.025), 'hard', color, [0, 0.05, -0.33]);               // corredera
+  p.add(g.box(0.03, 0.04, 0.05, 0.008), 'hard', '#1a1d24', [0, 0.205, -0.12]);         // mira
+  p.add(g.box(0.085, 0.11, 0.17, 0.03), 'hard', '#3a404c', [0, 0.085, 0.2]);           // culata corta
+  p.add(g.cyl(0.026, 0.026, 0.14, 10), 'glow', lit('#ffb347', 1.8), [0.07, 0.1, 0.0], [Math.PI / 2, 0, 0]);   // cartuchos de energía
+  p.add(g.box(0.066, 0.17, 0.075, 0.02), 'soft', '#1f232b', [0, -0.02, 0.06], [0.28, 0, 0]);   // empuñadura
+  p.add(g.tor(0.045, 0.01, 10), 'hard', '#3a404c', [0, 0.02, -0.02], [0, Math.PI / 2, 0]);    // guardamonte
+  const object = p.build('escopeta');
+  const muzzle = new THREE.Object3D(); muzzle.position.set(0, 0.115, -0.56); object.add(muzzle);
   return { object, muzzle };
 }
 

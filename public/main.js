@@ -9,7 +9,7 @@ import {
 } from './shared.js';
 import * as S from './sfx.js';
 import { buildSpace, rockyPlanet } from './space.js';
-import { buildCharacter, buildBlaster, buildArmFor, cloneCharMat, applyDetail, SPECIES_GROUPS, CHAR_MODELS } from './characters.js';
+import { buildCharacter, buildBlaster, buildSniper, buildShotgun, buildArmFor, cloneCharMat, applyDetail, SPECIES_GROUPS, CHAR_MODELS } from './characters.js';
 
 const $ = id => document.getElementById(id);
 const ACC_OK = ['none', 'cape', 'hat', 'crown'];
@@ -201,7 +201,7 @@ const fieldModels = { rocks: [], hielo: null, chatarra: null };
 // Se cargan durante la pantalla de carga. Si alguno falta, se usa la versión hecha en código (nada se rompe).
 // Las rocas se ajustan a su esfera de choque; el resto se encaja en la caja/cápsula de choque de la pieza.
 const ROCK_PROPS = ['roca_luna', 'roca_marte', 'roca_alien', 'hielo_anillo'];
-const BOX_PROPS = ['francotirador', 'escopeta', 'modulo_aterrizaje', 'caja_suministros', 'cupula', 'rover', 'chimenea_roca', 'meseta',
+const BOX_PROPS = ['modulo_aterrizaje', 'caja_suministros', 'cupula', 'rover', 'chimenea_roca', 'meseta',
   'seta_gigante', 'monolito', 'aguja_cristal', 'contenedor', 'tanque', 'casco_nave'];
 const PROPS = {};
 // centra el modelo y lo deja en una caja de lado mayor 1 (conserva proporciones); guarda su tamaño normalizado
@@ -237,10 +237,27 @@ function placeRock(name, a, rnd) {
   return true;
 }
 async function loadPropModels(gltf, tick) {
-  // tinte por modelo: las mesetas de Marte salían casi blancas y no pegaban con el suelo rojo
-  const TINT = { meseta: '#b8603f' };
-  const tint = (w, col) => { const c = new THREE.Color(col); w.traverse(o => { if (o.isMesh && o.material) { o.material = o.material.clone(); o.material.color.multiply(c); o.material.emissiveIntensity = 0; } }); return w; };
-  const one = (name, prep) => gltf.loadAsync(`assets/models/${name}.glb`).then(g => { PROPS[name] = TINT[name] ? tint(prep(g.scene), TINT[name]) : prep(g.scene); }).catch(() => null).then(tick);
+  // las mesetas de Marte: su textura de TRELLIS se veía borrosa y con manchas blancas; se pintan con el material
+  // de roca del planeta y capas de sedimento según la altura (como las rocas de Marte)
+  const strata = w => {
+    const [c0, c1, c2] = PLANET_LOOK.marte.rock.map(c => new THREE.Color(c)), v = new THREE.Vector3();
+    w.traverse(o => {
+      if (!o.isMesh) return;
+      const g = o.geometry = smoothNormals(o.geometry); g.computeBoundingBox();   // el modelo venía sin normales: salía negro
+      const { min, max } = g.boundingBox, pos = g.attributes.position, cols = new Float32Array(pos.count * 3);
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i);
+        const t = (v.y - min.y) / Math.max(1e-6, max.y - min.y);
+        const band = 0.5 + 0.5 * Math.sin(t * 34 + Math.sin(v.x * 9 + v.z * 7) * 0.8);
+        const c = c0.clone().lerp(c1, Math.min(1, 0.35 + t * 0.8)).lerp(c2, band * 0.35 + (t > 0.94 ? 0.35 : 0));
+        cols[i * 3] = c.r; cols[i * 3 + 1] = c.g; cols[i * 3 + 2] = c.b;
+      }
+      g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+      o.material = planetRockMat('marte');
+    });
+    return w;
+  };
+  const one = (name, prep) => gltf.loadAsync(`assets/models/${name}.glb`).then(g => { PROPS[name] = name === 'meseta' ? strata(prep(g.scene)) : prep(g.scene); }).catch(() => null).then(tick);
   await Promise.all([...ROCK_PROPS.map(n => one(n, prepModel)), ...BOX_PROPS.map(n => one(n, prepBox))]);
 }
 
@@ -2573,38 +2590,19 @@ addEventListener('wheel', e => { if (room && room.state === 'playing' && control
 // el arma en la mano cambia de forma: francotirador largo y fino, escopeta corta y gruesa
 const GUN_TPL = {};
 // plantilla del arma de TRELLIS orientada como el bláster: cañón hacia -Z (el extremo más fino es la boca), lo alto hacia +Y
-function gunTemplate(w) {
-  const name = { sniper: 'francotirador', shotgun: 'escopeta' }[w];
-  if (!name || !PROPS[name]) return null;
-  if (GUN_TPL[w]) return GUN_TPL[w];
-  const src = PROPS[name], size = src.userData.size, axes = ['x', 'y', 'z'];
-  const long = axes.reduce((a, b) => (size[b] > size[a] ? b : a));
-  const rest = axes.filter(a => a !== long), up = size[rest[0]] >= size[rest[1]] ? rest[0] : rest[1], side = rest.find(a => a !== up);
-  // grosor de cada extremo a lo largo del cañón: el más fino es la boca
-  let thinPos = 0, thinNeg = 0; const v = new THREE.Vector3();
-  src.traverse(o => { if (!o.isMesh) return; const ps = o.geometry.attributes.position;
-    for (let i = 0; i < ps.count; i += 3) { v.fromBufferAttribute(ps, i); const t = v[long] / size[long];
-      if (t > 0.3) thinPos = Math.max(thinPos, Math.abs(v[up])); if (t < -0.3) thinNeg = Math.max(thinNeg, Math.abs(v[up])); } });
-  const muzzleSign = thinPos <= thinNeg ? 1 : -1;
-  // base: columnas = adónde va cada eje del modelo (x->side, y->up, z->-long·signo)
-  const basis = new THREE.Matrix4(), col = a => new THREE.Vector3(a === 'x' ? 1 : 0, a === 'y' ? 1 : 0, a === 'z' ? 1 : 0);
-  const X = col(side), Y = col(up), Z = col(long).multiplyScalar(-muzzleSign);
-  if (new THREE.Matrix4().makeBasis(X, Y, Z).determinant() < 0) X.negate();   // sin reflejar el modelo
-  basis.makeBasis(X, Y, Z).invert();   // del espacio del modelo al del arma
-  const g = new THREE.Group(), inner = src.clone(true);
-  inner.applyMatrix4(basis);
-  const len = w === 'sniper' ? 1.0 : 0.62;
-  inner.scale.multiplyScalar(len / size[long]);
-  g.add(inner); g.position.set(0, 0.1, -0.56 + len / 2);   // la boca queda donde la del bláster
-  return (GUN_TPL[w] = g);
+// francotirador y escopeta hechos en código (characters.js), uno por arma y color
+function gunTemplate(w, color = '#FFB347') {
+  if (w !== 'sniper' && w !== 'shotgun') return null;
+  const k = w + color;
+  return GUN_TPL[k] || (GUN_TPL[k] = (w === 'sniper' ? buildSniper : buildShotgun)(color).object);
 }
-// el arma en la mano: modelo de TRELLIS del francotirador o la escopeta; si no hay modelo, el bláster con otra forma
+// el arma en la mano: el bláster, o el francotirador o la escopeta hechos en código
 function setGunLook(av, w) {
   if (!av || !av.gun) return;
   const gun = av.gun;
   if (!gun.userData.base) gun.userData.base = gun.children.filter(c => c.isMesh);
   if (gun.userData.tpl) { gun.remove(gun.userData.tpl); gun.userData.tpl = null; }
-  const tpl = gunTemplate(w);
+  const tpl = gunTemplate(w, gun.userData.color);
   if (tpl) {
     gun.scale.set(1, 1, 1);
     for (const m of gun.userData.base) m.visible = false;
@@ -2707,7 +2705,7 @@ function updateViewModel(dt, active) {
   $('scope').hidden = !scoped; if (scoped) $('scope').style.opacity = Math.min(1, (aimK - 0.55) / 0.3).toFixed(2);
   if (!active) { if (viewModel) viewModel.group.visible = false; return; }
   const vm = ensureViewModel(); vm.group.visible = !scoped;
-  if (vm.w !== me.curW) {   // en primera persona también se ve el arma que llevas (francotirador o escopeta de TRELLIS)
+  if (vm.w !== me.curW) {   // en primera persona también se ve el arma que llevas (francotirador o escopeta hechos en código)
     vm.w = me.curW; setGunLook(vm, me.curW);
     vm.group.traverse(o => { if (o.isMesh) { o.castShadow = false; o.frustumCulled = false; } });
   }
@@ -3692,7 +3690,7 @@ const GEAR_STATS = { blaster: [3, 5, 3], sniper: [5, 1, 5], shotgun: [5, 2, 1] }
 // objeto 3D de cada arma o habilidad para fotografiarlo
 function gearObject(id) {
   if (id === 'blaster') return buildBlaster(me.color).object;
-  if (id === 'sniper' || id === 'shotgun') { const t = gunTemplate(id); if (t) return t.clone(true); const o = buildBlaster(me.color).object; o.scale.set(...(id === 'sniper' ? [0.85, 0.85, 1.8] : [1.35, 1.35, 0.85])); return o; }
+  if (id === 'sniper' || id === 'shotgun') { const t = gunTemplate(id, me.color); if (t) return t.clone(true); const o = buildBlaster(me.color).object; o.scale.set(...(id === 'sniper' ? [0.85, 0.85, 1.8] : [1.35, 1.35, 0.85])); return o; }
   if (id === 'charge') return makeGrenade();
   if (id === 'shield') { const g = new THREE.Group(); g.add(new THREE.Mesh(new THREE.SphereGeometry(0.5, 32, 20), shieldMat()));
     const core = new THREE.Mesh(new THREE.IcosahedronGeometry(0.16, 1), new THREE.MeshStandardMaterial({ color: '#d7dbe2', metalness: 0.8, roughness: 0.3, emissive: '#2bd8ff', emissiveIntensity: 0.6 })); g.add(core); return g; }
@@ -4052,7 +4050,7 @@ $('shelfGrid').addEventListener('keydown', e => {   // flechas para moverse por 
 const thumbs = new Map(), thumbQueue = [];
 let thumbsOn = false, pumping = false;
 const thumbCanvas = document.createElement('canvas'); thumbCanvas.width = thumbCanvas.height = 200;
-const THUMB_VER = 'v7', MAP_THUMB_VER_EARLY = 'v6';   // versiones de las fotos guardadas (las viejas se borran)
+const THUMB_VER = 'v8', MAP_THUMB_VER_EARLY = 'v6';   // versiones de las fotos guardadas (las viejas se borran)
 try { for (const k of Object.keys(localStorage)) if (/^gc-(thumb|mapfoto)-/.test(k) && !k.startsWith(`gc-thumb-${THUMB_VER}-`) && !k.startsWith(`gc-mapfoto-${MAP_THUMB_VER_EARLY}-`)) localStorage.removeItem(k); } catch { /* sin almacenamiento */ }
 try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(`gc-thumb-${THUMB_VER}-`)) thumbs.set(k.slice(`gc-thumb-${THUMB_VER}-`.length), localStorage.getItem(k)); } } catch { /* sin almacenamiento */ }
 function keepThumb(key, url) { if (!url) return; thumbs.set(key, url); localSet(`gc-thumb-${THUMB_VER}-${key}`, url); }
