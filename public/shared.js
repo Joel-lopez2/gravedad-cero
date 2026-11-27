@@ -583,7 +583,7 @@ export const HAZ = { meteorR: 7, meteorDmg: 70, meteorPush: 22, meteorWarn: 2000
   stormFirst: 40, stormEvery: 60, stormLen: 15, devilR: 7, devilH: 24 };
 
 // Chatarra de hielo flotante: bloques que se mueven al dispararles o chocar con ellos (el servidor los simula).
-export const DEBRIS = { count: 30, drag: 0.25, boltPush: 1.6, blastPush: 1.3 };
+export const DEBRIS = { count: 30, drag: 0.25, boltPush: 1.6, blastPush: 1.3, minBounce: 0.9, minDrift: 0.25 };
 export function buildDebris(map, seed = 777) {
   const rnd = mulberry32(seed), out = [];
   let tries = 0;
@@ -591,6 +591,7 @@ export function buildDebris(map, seed = 777) {
     const r = 0.7 + rnd() * 1.4;
     const p = randInBall(rnd, map.radius - 12);
     if (map.asteroids.some(a => dist(a.c, p) < a.r + r + 3)) continue;
+    if (pushOut(map.asteroids, p, r + 2).n) continue;   // tampoco dentro ni pegada a piezas (rovers, estación, mesetas…)
     if (out.some(d => dist(d.p, p) < d.r + r + 2)) continue;
     // en la chatarrería casi todo son restos metálicos; entre los asteroides, sobre todo hielo
     const iceShare = { chatarra: 0.15, luna: 0.25, marte: 0.05, alien: 0.35, anillo: 0.85 }[map.id] ?? 0.7;

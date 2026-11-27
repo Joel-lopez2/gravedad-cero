@@ -547,8 +547,23 @@ function stepDebris(room, dt) {
   for (const db of room.debris) {
     db.v = scale(db.v, Math.max(0, 1 - DEBRIS.drag * dt));
     db.p = add(db.p, scale(db.v, dt));
-    const po = pushOut(room.map.asteroids, db.p, db.r);
-    if (po.n) { db.p = po.p; const vn = dot(db.v, po.n); if (vn < 0) db.v = sub(db.v, scale(po.n, vn * 1.6)); }
+    // choque con rocas y piezas del mapa: varias pasadas (entre dos piezas una sola no basta) y siempre sale despedida.
+    // Antes solo perdía la velocidad hacia dentro y, sin gravedad, se quedaba pegada a la superficie para siempre.
+    for (let k = 0; k < 3; k++) {
+      const po = pushOut(room.map.asteroids, db.p, db.r);
+      if (!po.n) break;
+      db.p = po.p;
+      const vn = dot(db.v, po.n);
+      if (vn < 0) db.v = sub(db.v, scale(po.n, vn * 1.6));
+      const out = dot(db.v, po.n);
+      if (out < DEBRIS.minBounce) db.v = add(db.v, scale(po.n, DEBRIS.minBounce - out));
+    }
+    // la chatarra nunca se queda quieta del todo: deriva despacio en una dirección al azar
+    const sp = len(db.v);
+    if (sp < DEBRIS.minDrift) {
+      const r = norm([Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5]);
+      db.v = add(db.v, scale(r, DEBRIS.minDrift - sp));
+    }
     const l = len(db.p), R = room.map.radius - db.r;
     if (l > R) { const n = scale(db.p, 1 / l); db.p = scale(n, R); const vn = dot(db.v, n); if (vn > 0) db.v = sub(db.v, scale(n, vn * 1.6)); }
     // los jugadores la empujan al chocar
