@@ -809,7 +809,8 @@ body.touch #radarBox { transform: scale(.72); transform-origin: left top; }
 
 /* ---- progresión: nivel, barra de experiencia, perfil y objetos bloqueados ---- */
 .xpBar { height: 6px; background: rgba(159, 179, 214, .2); overflow: hidden; }
-.xpBar span { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--ion), #b9f6ff); box-shadow: 0 0 8px rgba(99, 230, 255, .6); transition: width .6s ease-out; }
+.xpBar span { display: block; height: 100%; width: 100%; transform: scaleX(0); transform-origin: left; background: linear-gradient(90deg, var(--ion), #b9f6ff); box-shadow: 0 0 8px rgba(99, 230, 255, .6); transition: transform .6s ease-out; }
+@media (prefers-reduced-motion: reduce) { .xpBar span { transition: none; } }
 .xpBar.big { height: 10px; margin: 6px 0 14px; }
 #lvlBox { display: grid; grid-template-columns: auto 1fr auto; grid-template-rows: auto auto; column-gap: 12px; row-gap: 8px; align-items: center; width: 100%;
   margin: -2px 0 12px; padding: 10px 12px; text-align: left; border-radius: 0; color: var(--text); cursor: pointer;

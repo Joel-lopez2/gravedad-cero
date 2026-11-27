@@ -3874,14 +3874,14 @@ function xpProgress() {
 }
 function renderLevel() {
   const { lv, into, need, k } = xpProgress();
-  $('lvlNum').textContent = `Nivel ${lv}`; $('lvlBadge').textContent = lv; $('xpFill').style.width = `${Math.round(k * 100)}%`;
+  $('lvlNum').textContent = `Nivel ${lv}`; $('lvlBadge').textContent = lv; $('xpFill').style.transform = `scaleX(${Math.min(1, Math.max(0, k)).toFixed(3)})`;
   $('lvlLeft').textContent = lv >= PASS_LEVELS ? 'Pase completado: sigue subiendo' : `Te faltan ${need - into} exp. para el nivel ${lv + 1}`;
   $('lvlNums').textContent = `${into} / ${need}`;
 }
 function renderProfile() {
   const { lv, into, need, k } = xpProgress(), st = profile.stats;
   $('pfLevel').textContent = `Nivel ${lv}`; $('pfXpText').textContent = `${into} / ${need} exp. para el nivel ${lv + 1}`;
-  $('pfXpFill').style.width = `${Math.round(k * 100)}%`;
+  $('pfXpFill').style.transform = `scaleX(${Math.min(1, Math.max(0, k)).toFixed(3)})`;
   const kd = st.deaths ? (st.kills / st.deaths).toFixed(2) : String(st.kills);
   const rows = [['Partidas', st.matches], ['Victorias', st.wins], ['Derribos', st.kills], ['Caídas', st.deaths], ['Asistencias', st.assists],
     ['Derribos por caída', kd], ['Mejor racha', st.best], ['Tiros a la cabeza', st.heads]];
@@ -3922,7 +3922,7 @@ function renderPassPick() {
 function renderPass() {
   const lv = playerLevel(), { into, need, k } = xpProgress();
   $('passLevel').textContent = `Nivel ${lv}`; $('passXpText').textContent = lv >= PASS_LEVELS ? 'Pase completado' : `${into} / ${need} exp. para el nivel ${lv + 1}`;
-  $('passXpFill').style.width = `${Math.round(k * 100)}%`;
+  $('passXpFill').style.transform = `scaleX(${Math.min(1, Math.max(0, k)).toFixed(3)})`;
   const all = [], slots = [];
   for (let n = 2; n <= PASS_LEVELS; n++) {
     const rw = rewardsAt(n); if (!rw.length) continue;
@@ -4021,7 +4021,7 @@ function onMatchXp(m) {
   const after = playerLevel(), { k, into, need } = xpProgress();
   $('rXp').hidden = false; $('rXpGain').textContent = `+${m.gain} de experiencia`;
   $('rXpGain').title = (m.parts || []).map(([why, n]) => `${why} +${n}`).join(', ');
-  $('rXpFill').style.width = `${Math.round(k * 100)}%`;
+  $('rXpFill').style.transform = `scaleX(${Math.min(1, Math.max(0, k)).toFixed(3)})`;
   $('rXpText').textContent = !m.saved ? 'Sin cuenta conectada: esta partida no se ha guardado' : after > before ? `¡Subes al nivel ${after}!` : `Nivel ${after}: ${into} / ${need}`;
   if (after > before) {
     pendingLevelUp = { from: before, to: after };
