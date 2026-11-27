@@ -3,7 +3,7 @@
 Exportación legible de la conversación con el agente (Claude Code, modelo Claude Opus). Por cada mensaje del alumno
 se incluye la respuesta final del agente a ese mensaje; no se incluyen las llamadas a herramientas (lectura y
 edición de archivos, comandos, navegador), que fueron miles. Se han quitado datos personales.
-Respuestas largas recortadas a 2500 caracteres. Total: 106 mensajes del alumno.
+Respuestas largas recortadas a 2500 caracteres. Total: 110 mensajes del alumno.
 
 ---
 
@@ -2763,5 +2763,97 @@ El enunciado dice que la documentación y la exposición cuentan tanto como que 
 
 **Claude:**
 
-I have your 106 messages from the 24th to the 27th. Now I'll look at which AI tools were used for music and models, and at the notes on the problems solved.
+El juego ya está en marcha con la última versión (cuentas y mira del francotirador): está abierto en el panel del navegador, en **http://localhost:8092**. El servidor corre en la pestaña [Terminal c39](#terminal/c39).
+
+La documentación y la presentación están hechas. Las tres piezas, una por cada cosa que pide el enunciado:
+
+1. **Presentación (14 diapositivas):** https://claude.ai/artifact/NJFzzgqswKetzHHZeqX2y7
+   - Usa el estilo del propio juego: azul espacial, cian y naranja, con las mismas tipografías.
+   - Repasa el reto y cómo lo cumplimos, el juego con capturas, las herramientas de IA, el proceso, una línea de tiempo y tres prompts clave.
+   - También están la regla «el agente propone, yo decido», los fallos y cómo se arreglaron, qué investigaste tú, la arquitectura, la seguridad, las lecciones y la demo.
+   - Cada diapositiva lleva notas para el orador.
+   - Se puede descargar en PowerPoint o PDF.
+   - Es privada: para que la vea el profesor, compártela desde el menú Compartir de la página.
+2. **[docs/DOCUMENTACION.md](docs/DOCUMENTACION.md):** responde una por una las preguntas del enunciado. Qué IA se usó, cómo se le pidió, los prompts importantes, qué investigaste y qué falló a la primera, con trece casos reales.
+3. **[docs/conversacion-con-claude.md](docs/conversacion-con-claude.md):** la conversación exportada, con tus 106 mensajes y la respuesta del agente a cada uno. He quitado tu correo, tu usuario y tu cuenta de Modal.
+
+**Lo que te toca a ti:**
+- Rellenar los huecos marcados entre [corchetes] en la presentación y con ✍️ en la documentación. Son tu nombre, qué investigaste tú, qué aceptaste tal cual de la IA y tus conclusiones. El enunciado pregunta justo eso, y no debería inventarlo yo.
+- Revisar las diapositivas: no las he comprobado una por una. Las capturas del juego son pequeñas (681 px), así que en pantalla grande pueden verse algo borrosas.
+
+Todo está subido a GitHub en la carpeta `docs`. El texto está en castellano; el enunciado está en catalán, así que si la exposición tiene que ser en catalán te lo traduzco.
+
+---
+
+## 2026-11-27 14:40
+
+**Alumno:**
+
+> [captura de pantalla]
+> [captura de pantalla]
+> [captura de pantalla]
+> [captura de pantalla]
+> en el mapa de marte hay estos bugs visuales las armas se ven mal en las partidas mejora la textura he imagen, el personaje de robot tiene la cabeza mal
+
+**Claude:**
+
+He arreglado los tres fallos y los he probado en una partida en Marte.
+
+**Las armas se veían mal.** Los modelos del francotirador y de la escopeta salían de TRELLIS con una textura de poca resolución: de lejos pasaba, pero en primera persona se veían borrosos y con manchas. Arreglar la textura no servía, así que he hecho las dos armas en código, con el mismo estilo que el bláster: piezas nítidas, metal con detalle y el color de tu piloto.
+- El **francotirador** tiene cañón largo, mira telescópica con lente brillante, culata y cargador.
+- La **escopeta** tiene dos cañones con bocas naranjas, corredera y culata corta.
+
+Lo he visto en primera persona en partida (ahora se ve limpio) y en las fotos de la Taquilla. La escopeta no la he visto de cerca en partida, solo en su foto. Los dos modelos viejos los he guardado en `../modelos-sin-usar`.
+
+**Fallos visuales en Marte.** Las mesetas tenían la misma textura borrosa con manchas blancas, y además el modelo venía sin la información de luz y salía con zonas negras. Ahora usan el mismo material de roca que el resto de Marte, con capas de sedimento según la altura, como una meseta de verdad.
+
+**Cabeza del robot.** Era el **droide**: la cabeza estaba girada de lado. Coloqué en el navegador 8 cabezas con giros distintos y la correcta era la de 180°, que deja los dos ojos cian mirando al frente.
+
+Todo está subido a GitHub. El juego sigue en marcha en http://localhost:8092. Si tenías la página abierta, recárgala; la primera carga tarda un poco más porque rehace las fotos de la Taquilla.
+
+---
+
+## 2026-11-27 14:47
+
+**Alumno:**
+
+> [captura de pantalla]
+> en el maoa de anillo de gas el podio se ve muy mal mejora la escena
+
+**Claude:**
+
+Arreglado: el podio del Anillo de gas ya se ve bien.
+
+Había dos causas:
+- El podio se ponía encima del trozo de hielo central del anillo, que está justo en la zona que más brilla. Por eso todo salía blanco y lavado.
+- Además, el anillo gira durante la partida, así que esa roca no servía como base fija.
+
+**Cómo queda ahora:** en ese mapa el podio tiene su **propia plataforma flotante**, hexagonal y con un borde cian que brilla. Está fuera del anillo, con el planeta gaseoso de fondo y el brillo del centro detrás de la cámara. Se ven los tres bloques 1, 2 y 3 con los pilotos encima, sus nombres y la tabla de resultados a la derecha.
+
+Lo he probado en el navegador con una partida en ese mapa en la que forcé el final para ver el podio. Los otros mapas no cambian. Está subido a GitHub; si tienes el juego abierto, recarga la página.
+
+---
+
+## 2026-11-27 14:51
+
+**Alumno:**
+
+> [captura de pantalla]
+> mejora el HUB de las armas y habilidades
+
+**Claude:**
+
+I've fixed the remaining warning from the design check. The experience bars (lobby, profile, pass and results) filled up by animating their width, which makes the browser recalculate the page layout on every frame of the animation. They now animate by scaling the bar, which is smoother.
+
+In the browser the lobby bar works with the change (now at 0 / 1000), but I haven't watched it fill up with real experience. The other three bars use the same rule and I haven't opened them. If "Reduce animations" is turned on, they fill up without animation.
+
+It's uploaded to GitHub.
+
+---
+
+## 2026-11-27 14:59
+
+**Alumno:**
+
+> SUBE TODO AL GITHUB Y DOCUMENTACION DE LOS NUEVOS PROMPTS Y CAMBIOS
 

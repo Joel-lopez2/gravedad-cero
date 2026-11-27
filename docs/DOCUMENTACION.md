@@ -126,6 +126,9 @@ No. Estos son ejemplos reales de lo que falló y cómo se corrigió, ya sea refo
 | La experiencia **se podía trucar** | Revisión del agente | La calcula el servidor y se guarda en la cuenta. |
 | Un script del propio agente metió un **carácter invisible** en el código | Las pruebas fallaron (la compresión no se activaba) | El agente lo encontró mirando los bytes del archivo y lo corrigió. |
 | **Límite de uso** de Claude (5 horas) a mitad del trabajo | Mensaje de límite | El alumno escribió «Inténtalo de nuevo» al reiniciarse y el agente siguió donde estaba (con la memoria Engram). |
+| El francotirador y la escopeta de TRELLIS se veían **borrosos** en primera persona | Captura del alumno | Se hicieron en código con el mismo estilo que el bláster; los modelos de IA se retiraron. |
+| Las mesetas de Marte salieron **negras** tras cambiarles el material | Comprobación del agente en el navegador | El modelo de TRELLIS venía sin normales (sin información de luz): el agente lo vio inspeccionando la geometría y las calculó. |
+| El agente giró mal una cabeza (droide) al «arreglarla» | Captura del alumno | En vez de adivinar, colocó 8 cabezas con giros distintos en el navegador y eligió la que miraba de frente. |
 
 **Reformulaciones de prompts que funcionaron mejor:**
 - Pasar de describir con palabras a **mandar capturas** con el fallo.
@@ -143,13 +146,15 @@ No. Estos son ejemplos reales de lo que falló y cómo se corrigió, ya sea refo
 - **Datos:** **Postgres** en Supabase (en producción) o un archivo JSON (en local).
 - **Publicación:** **Render** (plan gratuito), con la configuración en `render.yaml`.
 - **Control de versiones:** **Git** y GitHub (repositorio privado).
-- **Tamaño:** unas 8.800 líneas de código propio y 37 modelos 3D generados con IA.
+- **Tamaño:** unas 9.000 líneas de código propio y 35 modelos 3D generados con IA en el juego (otros 4 se
+  generaron y se retiraron porque no daban la calidad necesaria).
 
 ### Sobre Git
 
 El enunciado recomienda usar Git desde el principio porque el agente «la pot liar parda». Aquí **Git llegó tarde**:
 durante los primeros días el agente hacía **copias de seguridad** (`.bak`, más de 60) antes de cada cambio grande,
-y el repositorio se creó al preparar la publicación (4 commits). ✍️ *Lección aprendida: pedirle al agente desde el
+y el repositorio se creó al preparar la publicación. Desde entonces cada cambio aprobado es un commit con un
+mensaje que explica el porqué (10 commits a 27 de noviembre). ✍️ *Lección aprendida: pedirle al agente desde el
 primer mensaje que trabaje con Git y haga un commit por cada cambio aprobado.*
 
 ---
@@ -167,7 +172,29 @@ ordenadores de la misma red, usar la IP del equipo que hace de servidor.
 
 ---
 
-## 9. Conclusiones ✍️
+## 9. Últimos cambios (27 de noviembre, después de la primera documentación)
+
+Tras preparar la documentación se siguió jugando y puliendo. Estos fueron los prompts y lo que cambió:
+
+| Prompt del alumno (resumido) | Qué cambió | Commit |
+|---|---|---|
+| «Dime si cumplimos estos requisitos» (enlace al enunciado en Moodle) | El agente abrió el enunciado en el navegador, lo comparó punto por punto con el juego y señaló lo que faltaba: la documentación y que el mapa no cambia de forma en cada partida. | — |
+| «Sí, prepárala» | Esta documentación, la conversación exportada y la presentación en diapositivas. | `2032e6b` |
+| «En el mapa de Marte hay estos bugs visuales, las armas se ven mal… el robot tiene la cabeza mal» (con 4 capturas) | Francotirador y escopeta rehechos en código; mesetas de Marte con el material de roca del planeta y capas de sedimento; cabeza del droide mirando al frente. | `3e842f1` |
+| «En el mapa de anillo de gas el podio se ve muy mal» (con captura) | El podio se ponía sobre la roca central, que gira y está en la zona más brillante. Ahora flota en una plataforma propia fuera del anillo, con el planeta de fondo. | `fa4f35a` |
+| «Mejora el HUD de las armas y habilidades» (con captura) | Panel nuevo: las dos armas con icono, tecla y munición; barra con un segmento por bala; aviso de poca munición y progreso de recarga; habilidad con anillo y segundos restantes. | `1115935` |
+| (Aviso automático de una *skill* de diseño) | Las barras de experiencia se animaban cambiando su anchura (más costoso para el navegador); ahora se animan escalándolas. | `3b6d5e2` |
+
+**Lo que muestran estos cambios sobre trabajar con IA:**
+- Los modelos generados por IA no siempre aguantan de cerca: a la distancia de la primera persona, una pieza hecha
+  en código se veía mejor que el modelo de TRELLIS.
+- El agente también se equivoca al corregir (la cabeza del droide). Lo que funcionó fue pedirle que **comprobara
+  visualmente** varias opciones en vez de suponer.
+- Con Git, cada arreglo queda en un commit con su explicación, y se puede volver atrás si algo sale mal.
+
+---
+
+## 10. Conclusiones ✍️
 
 *Para la exposición, con tus palabras:*
 - Qué ha hecho bien el agente y en qué se ha equivocado.
