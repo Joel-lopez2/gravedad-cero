@@ -3041,8 +3041,12 @@ let podiumSpot = null;
 function computePodiumSpot() {
   const planet = new THREE.Vector3(-760, 260, -1100);
   const st = (map.pieces || []).find(p => p.type === 'station');
-  let up, center, surfaceAt;
-  if (map.podium) {   // planetas: en un claro del suelo, al lado de la base
+  let up, center, surfaceAt, platform = false;
+  if (map.ring) {   // anillo de gas: el anillo gira y su centro brilla demasiado; plataforma propia fuera del anillo, de cara al planeta
+    up = new THREE.Vector3(0, 1, 0);
+    center = new THREE.Vector3(-62, 24, -92);
+    surfaceAt = () => 0; platform = true;
+  } else if (map.podium) {   // planetas: en un claro del suelo, al lado de la base
     up = new THREE.Vector3(0, 1, 0);
     center = new THREE.Vector3(map.podium[0], FLOOR_Y - FLOOR_R + Math.sqrt(FLOOR_R * FLOOR_R - map.podium[0] ** 2 - map.podium[2] ** 2), map.podium[2]);
     surfaceAt = () => 0;
@@ -3077,7 +3081,7 @@ function computePodiumSpot() {
   }
   const fwd = planet.clone().sub(center).projectOnPlane(up).normalize();   // de la cámara hacia el podio (y el planeta)
   const right = new THREE.Vector3().crossVectors(fwd, up).normalize();
-  return { center, up, fwd, right, surfaceAt };
+  return { center, up, fwd, right, surfaceAt, platform };
 }
 function buildPodium(results) {
   clearPodium();
@@ -3135,6 +3139,13 @@ function buildPodium(results) {
     av.place = i;
     podiumAvs.push(av);
   });
+  if (spot.platform) {   // plataforma flotante hexagonal bajo el podio (tapa lo que asoma por debajo de los bloques)
+    const deck = new THREE.Mesh(new THREE.CylinderGeometry(3.8, 3.2, 2, 6), [side, topMat, side]);
+    deck.position.copy(spot.center).addScaledVector(up, ground - 1.02); deck.quaternion.copy(blockQ); deck.rotateY(Math.PI / 6);
+    deck.receiveShadow = true; podium.add(deck);
+    const glow = new THREE.Mesh(new THREE.TorusGeometry(3.55, 0.06, 6, 6), new THREE.MeshBasicMaterial({ color: new THREE.Color('#6ff3ff').multiplyScalar(1.4), toneMapped: false }));
+    glow.position.copy(spot.center).addScaledVector(up, ground - 0.05); glow.rotation.set(Math.PI / 2, 0, Math.PI / 6); podium.add(glow);
+  }
   if (!podium.parent) game.scene.add(podium);
   podium.visible = true;
 }
