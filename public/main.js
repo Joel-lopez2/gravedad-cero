@@ -201,7 +201,7 @@ const fieldModels = { rocks: [], hielo: null, chatarra: null };
 // Se cargan durante la pantalla de carga. Si alguno falta, se usa la versión hecha en código (nada se rompe).
 // Las rocas se ajustan a su esfera de choque; el resto se encaja en la caja/cápsula de choque de la pieza.
 const ROCK_PROPS = ['roca_luna', 'roca_marte', 'roca_alien', 'hielo_anillo'];
-const BOX_PROPS = ['modulo_aterrizaje', 'caja_suministros', 'cupula', 'rover', 'chimenea_roca', 'meseta',
+const BOX_PROPS = ['modulo_aterrizaje', 'caja_suministros', 'cupula', 'rover', 'chimenea_roca',
   'seta_gigante', 'monolito', 'aguja_cristal', 'contenedor', 'tanque', 'casco_nave'];
 const PROPS = {};
 // centra el modelo y lo deja en una caja de lado mayor 1 (conserva proporciones); guarda su tamaño normalizado
@@ -237,27 +237,7 @@ function placeRock(name, a, rnd) {
   return true;
 }
 async function loadPropModels(gltf, tick) {
-  // las mesetas de Marte: su textura de TRELLIS se veía borrosa y con manchas blancas; se pintan con el material
-  // de roca del planeta y capas de sedimento según la altura (como las rocas de Marte)
-  const strata = w => {
-    const [c0, c1, c2] = PLANET_LOOK.marte.rock.map(c => new THREE.Color(c)), v = new THREE.Vector3();
-    w.traverse(o => {
-      if (!o.isMesh) return;
-      const g = o.geometry = smoothNormals(o.geometry); g.computeBoundingBox();   // el modelo venía sin normales: salía negro
-      const { min, max } = g.boundingBox, pos = g.attributes.position, cols = new Float32Array(pos.count * 3);
-      for (let i = 0; i < pos.count; i++) {
-        v.fromBufferAttribute(pos, i);
-        const t = (v.y - min.y) / Math.max(1e-6, max.y - min.y);
-        const band = 0.5 + 0.5 * Math.sin(t * 34 + Math.sin(v.x * 9 + v.z * 7) * 0.8);
-        const c = c0.clone().lerp(c1, Math.min(1, 0.35 + t * 0.8)).lerp(c2, band * 0.35 + (t > 0.94 ? 0.35 : 0));
-        cols[i * 3] = c.r; cols[i * 3 + 1] = c.g; cols[i * 3 + 2] = c.b;
-      }
-      g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
-      o.material = planetRockMat('marte');
-    });
-    return w;
-  };
-  const one = (name, prep) => gltf.loadAsync(`assets/models/${name}.glb`).then(g => { PROPS[name] = name === 'meseta' ? strata(prep(g.scene)) : prep(g.scene); }).catch(() => null).then(tick);
+  const one = (name, prep) => gltf.loadAsync(`assets/models/${name}.glb`).then(g => { PROPS[name] = prep(g.scene); }).catch(() => null).then(tick);
   await Promise.all([...ROCK_PROPS.map(n => one(n, prepModel)), ...BOX_PROPS.map(n => one(n, prepBox))]);
 }
 
@@ -398,7 +378,7 @@ function buildPlanetField() {
     }
   }
   // piezas con modelo de TRELLIS: se encajan en su caja o cápsula de choque
-  const propFor = { lander: 'modulo_aterrizaje', crate: 'caja_suministros', rover: 'rover', mesa: 'meseta', monolith: 'monolito', hoodoo: 'chimenea_roca', spire: 'aguja_cristal', mushroom: 'seta_gigante' };
+  const propFor = { lander: 'modulo_aterrizaje', crate: 'caja_suministros', rover: 'rover', monolith: 'monolito', hoodoo: 'chimenea_roca', spire: 'aguja_cristal', mushroom: 'seta_gigante' };
   const upQ = (a, b) => new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), V(b).sub(V(a)).normalize());
   for (const p of map.pieces || []) {
     const name = propFor[p.type];
@@ -4619,7 +4599,7 @@ function captureMapPreview() {
 }
 
 // ---------- selector visual de mapas ----------
-const MAP_THUMB_VER = 'v6';   // subir al cambiar el aspecto de los mapas (se regeneran las fotos)
+const MAP_THUMB_VER = 'v7';   // subir al cambiar el aspecto de los mapas (se regeneran las fotos)
 const mapThumbCanvas = document.createElement('canvas'); mapThumbCanvas.width = 480; mapThumbCanvas.height = 240;
 const MAP_THUMBS = {};
 for (const id of Object.keys(MAPS)) { const v = localGet(`gc-mapfoto-${MAP_THUMB_VER}-${id}`); if (v) MAP_THUMBS[id] = v; }

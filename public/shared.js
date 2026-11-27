@@ -365,7 +365,38 @@ function planetSpawns(ctx, M) {
   }
   return spawns;
 }
+// El suelo es una esfera gigante: lejos del centro queda más bajo. Las piezas apoyadas se colocan pensando en un suelo
+// plano (FLOOR_Y) y lejos del centro flotaban hasta 3,7 m. Aquí se asientan en el suelo real: las altas crecen hacia
+// abajo (su cima no se mueve) y las pequeñas bajan enteras. Colisión y dibujo usan los mismos datos, así que encajan.
+const floorHeight = (x, z) => FLOOR_Y - FLOOR_R + Math.sqrt(Math.max(0, FLOOR_R * FLOOR_R - x * x - z * z));
+function settleOnFloor(ctx) {
+  const done = new Set(), GROUND = FLOOR_Y + 2;   // hasta 2 m: los módulos de aterrizaje se apoyan con patas
+  const dropAt = pts => Math.max(0, FLOOR_Y - Math.min(...pts.map(([x, z]) => floorHeight(x, z))));
+  for (const p of ctx.pieces) {
+    if (p.h && p.c && p.ax) {   // caja con su marco
+      if (done.has(p.c) || p.c[1] - p.h[1] > GROUND) continue;
+      const corners = [];
+      for (const sx of [-1, 1]) for (const sz of [-1, 1])
+        corners.push([p.c[0] + p.ax[0] * p.h[0] * sx + p.az[0] * p.h[2] * sz, p.c[2] + p.ax[2] * p.h[0] * sx + p.az[2] * p.h[2] * sz]);
+      const d = dropAt(corners); if (d < 0.05) continue;
+      done.add(p.c);
+      if (p.h[1] * 2 > 6 && !done.has(p.h)) { p.h[1] += d / 2; p.c[1] -= d / 2; done.add(p.h); } else p.c[1] -= d;
+    } else if (p.a && p.b && p.r) {   // cápsula: chimeneas, agujas, tallos de seta, módulos tumbados
+      if (done.has(p.a)) continue;
+      const lo = p.a[1] <= p.b[1] ? p.a : p.b, hi = lo === p.a ? p.b : p.a;
+      if (lo[1] - p.r > GROUND) continue;
+      const d = dropAt([[lo[0], lo[2]], [hi[0], hi[2]]]); if (d < 0.05) continue;
+      done.add(p.a); done.add(p.b);
+      lo[1] -= d; if (hi[1] - lo[1] < 3 + d) hi[1] -= d;
+    }
+  }
+  for (const a of ctx.asteroids) {   // rocas y cúpulas apoyadas
+    if ((a.kind !== 'boulder' && a.kind !== 'dome') || done.has(a.c) || a.c[1] - a.r > GROUND) continue;
+    const d = dropAt([[a.c[0], a.c[2]]]); if (d > 0.05) { a.c[1] -= d; done.add(a.c); }
+  }
+}
 function finishPlanet(mapId, M, ctx, koth) {
+  settleOnFloor(ctx);
   ctx.asteroids.shells = ctx.shells;
   return { id: mapId, name: M.name, radius: M.radius, asteroids: ctx.asteroids, spawns: planetSpawns(ctx, M), pieces: ctx.pieces,
     floorY: FLOOR_Y, craters: ctx.craters, planet: M.planet, koth, podium: [0, FLOOR_Y, 40] };
