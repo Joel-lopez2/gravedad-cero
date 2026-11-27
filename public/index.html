@@ -350,6 +350,7 @@
     (() => { let p = 0; const f = document.getElementById('ldFill'), t = document.getElementById('ldPct');
       window.__ldTimer = setInterval(() => { p = Math.min(30, p + (30 - p) * 0.06); f.style.strokeDashoffset = 100 - p; t.textContent = Math.round(p) + '%'; }, 120); })();
   </script>
+  <script src="vendor/peerjs/peerjs.min.js"></script>
   <script type="module" src="main.js"></script>
 </body>
 </html>

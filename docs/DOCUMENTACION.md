@@ -19,10 +19,10 @@ de su modo).
 | Más de un jugador, sala de espera y alguien que inicia | Partidas **públicas** por modo, que empiezan solas con cuenta atrás, y salas **privadas** con código (por ejemplo `?sala=ABC12`). En las privadas, quien crea la sala elige el mapa, el modo, los bots, el tiempo y los derribos, y pulsa **Empezar** (es el rol de *master*). |
 | Login (opcional) | **Cuenta automática** sin contraseña: al entrar se crea un código de piloto secreto (`GC-XXXX-XXXX-XXXX-XXXX`) que sirve para recuperar el progreso en otro ordenador. |
 | Tablero con jugadores repartidos y un objetivo | 6 mapas generados por código (asteroides, chatarrería orbital, Luna, Marte, planeta alienígena y anillo de gas). Los jugadores aparecen en puntos al azar. Hay 4 objetivos: todos contra todos (15 derribos), por equipos, rey de la colina y captura de bandera. |
-| Cada jugador en su máquina, comunicación asíncrona | **WebSockets**. El servidor (Node.js) es el que manda: decide los impactos, la vida, los derribos y la experiencia, y envía la situación de la partida 20 veces por segundo. |
-| Endpoint que gestiona la partida y devuelve el ganador | El servidor lleva cada sala y al acabar envía a todos el resultado: ganador, podio, estadísticas y experiencia ganada. También hay `POST /api/piloto` (cuentas) y `GET /salud` (comprobación del hosting). |
+| Cada jugador en su máquina, comunicación asíncrona | **WebRTC con PeerJS**: no hay servidor de partidas. El navegador de quien crea la sala (el **anfitrión**) ejecuta las reglas: decide impactos, vida, derribos y experiencia, y envía la situación de la partida 20 veces por segundo a los demás, que se conectan directamente a él. |
+| Endpoint que gestiona la partida y devuelve el ganador | El anfitrión lleva la sala (`public/host.js`) y al acabar envía a todos el resultado: ganador, podio, estadísticas y experiencia ganada. El progreso se guarda con tres funciones de Supabase (`piloto_nuevo`, `piloto_abrir`, `piloto_guardar`). |
 | Saber qué jugador eres | Cada jugador tiene nombre visible, color y personaje, y en partida sale «Tú» en la clasificación y en el radar. |
-| Guardar partidas (opcional) | Se guarda el **progreso de cada piloto** (nivel, experiencia y estadísticas) en el servidor: en Postgres (Supabase) al publicarlo, o en un archivo al jugar en local. |
+| Guardar partidas (opcional) | Se guarda el **progreso de cada piloto** (nivel, experiencia y estadísticas) en Postgres (Supabase) desde el propio navegador, con su código de piloto. Sin Supabase configurado, se guarda en el navegador. |
 | Estética, usabilidad y accesibilidad | Modelos 3D generados con IA, iluminación con bloom, ajustes completos (sensibilidad, campo de visión, teclas reasignables, gráficos y audio), **modos para daltónicos**, opción de reducir animaciones, **controles táctiles**, **modo panel táctil** para Chromebook y textos ajustables. |
 
 ---
@@ -141,10 +141,14 @@ No. Estos son ejemplos reales de lo que falló y cómo se corrigió, ya sea refo
 ## 7. Tecnología del proyecto
 
 - **Cliente:** HTML, CSS y JavaScript con **three.js** (3D) y ThreeKit (iluminación, posprocesado y cámara).
-- **Servidor:** **Node.js** con la librería **ws** (WebSockets). Una sola fuente de reglas, `shared.js`, la usan
-  tanto el cliente como el servidor.
-- **Datos:** **Postgres** en Supabase (en producción) o un archivo JSON (en local).
-- **Publicación:** **Render** (plan gratuito), con la configuración en `render.yaml`.
+- **Partidas en red:** **PeerJS** (WebRTC). El servidor público y gratuito de PeerJS solo sirve para que los navegadores se
+  encuentren; la partida va directa entre ellos. El anfitrión ejecuta `host.js` (las reglas, los bots y los proyectiles,
+  que antes eran el servidor Node). Las reglas compartidas siguen en `shared.js`.
+- **Salas:** privadas con código (el identificador de PeerJS de la sala es `gravedadcero-v1-sala-CODIGO`) y una sala
+  pública fija por modo: el primero que entra la abre y los siguientes se unen a él.
+- **Datos:** **Postgres** en Supabase, usado desde el navegador. La tabla está cerrada y solo se puede usar con funciones
+  que piden el código secreto del piloto (`supabase/esquema.sql`).
+- **Publicación:** **Vercel**, como web estática (`vercel.json`, carpeta `public`). Ya no hace falta Render.
 - **Control de versiones:** **Git** y GitHub (repositorio privado).
 - **Tamaño:** unas 9.000 líneas de código propio y 35 modelos 3D generados con IA en el juego (otros 4 se
   generaron y se retiraron porque no daban la calidad necesaria).
@@ -167,8 +171,8 @@ npm install
 npm start
 ```
 
-Abrir `http://localhost:8090`. Para jugar varios desde el mismo ordenador, abrir varias pestañas. Desde otros
-ordenadores de la misma red, usar la IP del equipo que hace de servidor.
+Abrir `http://localhost:8090` (el servidor local solo sirve los archivos). Para jugar varios desde el mismo ordenador,
+abrir varias pestañas. En internet, la versión de Vercel funciona igual: uno crea la sala y pasa el código.
 
 ---
 
@@ -185,6 +189,7 @@ Tras preparar la documentación se siguió jugando y puliendo. Estos fueron los 
 | «Mejora el HUD de las armas y habilidades» (con captura) | Panel nuevo: las dos armas con icono, tecla y munición; barra con un segmento por bala; aviso de poca munición y progreso de recarga; habilidad con anillo y segundos restantes. | `1115935` |
 | «Las montañas de Marte están flotando» y «más errores en Marte» (con capturas) | El suelo de los planetas es una esfera gigante que baja lejos del centro, pero las piezas se colocaban como si fuera plano: el agente midió con un script que flotaban hasta 3,7 m en los tres planetas y las asentó todas en el suelo real (colisión incluida). Las mesetas de IA además eran huecas por arriba: se volvió a la meseta hecha en código, maciza y con estratos. | `a74e480` |
 | «Las cajas de basura se quedan enganchadas en todos los mapas» (con captura) | La chatarra flotante, al tocar algo, solo perdía la velocidad hacia dentro y, sin gravedad, se quedaba pegada. Ahora rebota con una velocidad mínima, siempre deriva un poco y ya no aparece dentro de las piezas. Comprobado con un script en los 6 mapas: 0 de 30 trozos pegados. | (este commit) |
+| «Súbelo a Vercel» y «usa la librería llamada PeerJS para jugar las partidas y evitar usar Render» | El agente explicó que Vercel no puede mantener un servidor de partidas encendido, y preguntó dónde guardar el progreso y cómo hacer las públicas. Con PeerJS, la lógica del servidor (`host.js`) pasó a ejecutarse en el navegador del anfitrión; las cuentas pasaron a Supabase desde el navegador. Probado con dos pestañas: sala privada por código y sala pública por modo. | (este commit) |
 | (Aviso automático de una *skill* de diseño) | Las barras de experiencia se animaban cambiando su anchura (más costoso para el navegador); ahora se animan escalándolas. | `3b6d5e2` |
 
 **Lo que muestran estos cambios sobre trabajar con IA:**
@@ -202,3 +207,17 @@ Tras preparar la documentación se siguió jugando y puliendo. Estos fueron los 
 - Qué ha hecho bien el agente y en qué se ha equivocado.
 - Cuánto tiempo crees que habrías tardado sin IA.
 - Qué harías diferente la próxima vez (por ejemplo, Git desde el primer día y un MVP más pequeño antes de añadir mapas).
+
+
+---
+
+## 11. Partidas entre navegadores (PeerJS) — límites conocidos
+
+- **Si el anfitrión sale, la sala se cierra** para todos (no hay migración de anfitrión).
+- **El anfitrión debe tener la pestaña del juego delante**: si la minimiza, el navegador frena sus temporizadores y la
+  partida va a tirones para todos.
+- **Redes que bloquean WebRTC**: algunas redes de colegio o empresa no dejan conectar navegadores entre sí. PeerJS usa
+  servidores STUN públicos; para esas redes haría falta además un servidor TURN.
+- **Trampas**: la experiencia la calcula el anfitrión y la guarda cada jugador. Supabase solo acepta que la experiencia
+  suba hasta 6000 por guardado y nunca baje, pero alguien con conocimientos podría trucar algo. Con el servidor propio
+  era más seguro; es el precio de no tener servidor.

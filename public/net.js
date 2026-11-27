@@ -1,0 +1,133 @@
+// ---------- red entre navegadores con PeerJS ----------
+// No hay servidor de partidas: quien crea una sala (o abre la sala pública de un modo) es el ANFITRIÓN y su navegador
+// ejecuta host.js, la misma lógica que antes tenía el servidor. Los demás se conectan a él con WebRTC usando PeerJS
+// (su servidor público gratuito solo sirve para que los navegadores se encuentren; la partida va directa entre ellos).
+// openSocket() devuelve un objeto con la forma de un WebSocket (onopen, onmessage, onclose, onerror, send, close),
+// así el resto del juego no cambia.
+const PREFIX = 'gravedadcero-v1-';
+const roomPeerId = code => `${PREFIX}sala-${code}`;
+const publicPeerId = mode => `${PREFIX}pub-${mode}`;
+let hostPeer = null, joinPeer = null, hostMod = null;
+
+class Sock {
+  constructor() { this.readyState = 0; this.onopen = this.onmessage = this.onclose = this.onerror = null; this._send = this._close = null; }
+  send(s) { if (this.readyState === 1 && this._send) this._send(s); }
+  close() { if (this.readyState >= 2) return; this.readyState = 3; if (this._close) this._close(); if (this.onclose) this.onclose(); }
+  _open(send, close) { this._send = send; this._close = close; this.readyState = 1; if (this.onopen) this.onopen(); }
+  _msg(s) { if (this.readyState === 1 && this.onmessage) this.onmessage({ data: typeof s === 'string' ? s : String(s) }); }
+  _ended() { if (this.readyState >= 2) return; this.readyState = 3; if (this.onclose) this.onclose(); }
+  _fail(msg) { this.readyState = 3; if (this.onerror) this.onerror(msg); if (this.onclose) this.onclose(); }
+}
+
+// en el anfitrión, cada jugador conectado es una "conexión" para host.js
+function hostSideConn(sendFn, closeFn) {
+  const h = {};
+  const emit = (ev, ...a) => (h[ev] || []).forEach(f => { try { f(...a); } catch (e) { console.error(e); } });
+  const ws = {
+    readyState: 1,
+    send: s => { if (ws.readyState === 1) sendFn(s); },
+    close: () => { if (ws.readyState !== 1) return; ws.readyState = 3; closeFn(); emit('close'); },
+    on: (ev, fn) => { (h[ev] = h[ev] || []).push(fn); return ws; },
+    emit,
+  };
+  return ws;
+}
+
+function newPeer(id) {
+  return new Promise((ok, ko) => {
+    if (!window.Peer) { ko({ type: 'no-peerjs' }); return; }
+    const p = id ? new window.Peer(id, { debug: 0 }) : new window.Peer({ debug: 0 });
+    const fail = e => { p.off('open', done); try { p.destroy(); } catch { /* ya cerrado */ } ko(e); };
+    const done = () => { p.off('error', fail); ok(p); };
+    p.once('open', done); p.once('error', fail);
+  });
+}
+
+// ser anfitrión: se reserva el identificador de la sala y se aceptan jugadores
+async function becomeHost(id) {
+  const p = await newPeer(id);
+  hostMod = hostMod || await import('./host.js');
+  hostMod.startHostLoop();
+  p.on('connection', conn => {
+    conn.on('open', () => {
+      const ws = hostSideConn(s => conn.send(s), () => conn.close());
+      conn.on('data', d => ws.emit('message', typeof d === 'string' ? d : String(d)));
+      conn.on('close', () => { if (ws.readyState === 1) { ws.readyState = 3; ws.emit('close'); } });
+      conn.on('error', () => {});
+      hostMod.hostConnection(ws);
+    });
+  });
+  // si se corta la conexión con el servidor de emparejamiento, se reconecta para que puedan entrar más jugadores
+  p.on('disconnected', () => { if (!p.destroyed) try { p.reconnect(); } catch { /* sigue sin red */ } });
+  p.on('error', () => {});
+  hostPeer = p;
+}
+// el anfitrión también juega en su propia sala: conexión directa en memoria
+function playLocally(sock) {
+  const ws = hostSideConn(s => queueMicrotask(() => sock._msg(s)), () => sock._ended());
+  hostMod.hostConnection(ws);
+  sock._open(s => queueMicrotask(() => ws.emit('message', s)), () => { if (ws.readyState === 1) { ws.readyState = 3; ws.emit('close'); } });
+}
+// unirse a la sala de otro
+async function joinHost(id, sock) {
+  joinPeer = joinPeer && !joinPeer.destroyed ? joinPeer : await newPeer();
+  await new Promise((ok, ko) => {
+    const conn = joinPeer.connect(id, { reliable: true, serialization: 'raw' });
+    const end = e => { clearTimeout(t); joinPeer.off('error', onErr); if (e) ko(e); };
+    const t = setTimeout(() => { end({ type: 'timeout' }); try { conn.close(); } catch { /* nada */ } }, 10000);
+    const onErr = e => { if (e.type === 'peer-unavailable') end(e); };
+    joinPeer.on('error', onErr);
+    conn.on('open', () => {
+      end(null);
+      conn.on('data', d => sock._msg(d));
+      conn.on('close', () => sock._ended());
+      conn.on('error', () => {});
+      sock._open(s => conn.send(s), () => conn.close());
+      ok();
+    });
+  });
+}
+
+function errorText(e, kind) {
+  const code = kind.code || kind.room || '';
+  switch (e && e.type) {
+    case 'unavailable-id': return `El código ${code} ya lo está usando otra sala. Elige otro o genera uno al azar.`;
+    case 'peer-unavailable': return `No hay ninguna sala con el código ${code}. Revisa el código o crea una sala.`;
+    case 'timeout': return 'La sala no responde. Puede que el anfitrión haya salido o que tu red bloquee las conexiones entre jugadores.';
+    case 'browser-incompatible': return 'Este navegador no permite partidas en red (WebRTC). Prueba con Chrome, Edge o Firefox actualizados.';
+    case 'no-peerjs': return 'No se ha podido cargar el sistema de partidas en red. Recarga la página.';
+    case 'invalid-id': return 'Ese código de sala no es válido. Usa solo letras y números.';
+    default: return 'No se pudo conectar con el sistema de partidas en red (PeerJS). Comprueba tu conexión a internet.';
+  }
+}
+
+// kind: { public: modo } | { create: true, code } | { room: código }
+export function openSocket(kind) {
+  const sock = new Sock();
+  (async () => {
+    try {
+      if (kind.public) {
+        const id = publicPeerId(kind.public);
+        try { await joinHost(id, sock); }
+        catch (e) {
+          if (e.type !== 'peer-unavailable') throw e;
+          // nadie ha abierto todavía la sala pública de este modo: la abre este navegador
+          try { await becomeHost(id); playLocally(sock); }
+          catch (e2) { if (e2.type === 'unavailable-id') await joinHost(id, sock); else throw e2; }   // otro la abrió a la vez
+        }
+      } else if (kind.create) {
+        await becomeHost(roomPeerId(kind.code)); playLocally(sock);
+      } else {
+        await joinHost(roomPeerId(kind.room), sock);
+      }
+    } catch (e) { closeNet(); sock._fail(errorText(e, kind)); }
+  })();
+  return sock;
+}
+export const isHosting = () => !!hostPeer;
+// salir: se cierra todo (si eras el anfitrión, la sala se acaba para los demás)
+export function closeNet() {
+  for (const p of [hostPeer, joinPeer]) if (p && !p.destroyed) try { p.destroy(); } catch { /* ya cerrado */ }
+  hostPeer = joinPeer = null;
+  if (hostMod) hostMod.stopHostLoop();
+}

@@ -3,15 +3,12 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Shooter todos contra todos en gravedad cero (three.js + ThreeKit + WebSocket)",
+  "description": "Shooter multijugador en gravedad cero (three.js + ThreeKit), partidas entre navegadores con PeerJS",
   "engines": {
     "node": ">=20"
   },
   "scripts": {
     "start": "node server/server.js"
   },
-  "dependencies": {
-    "pg": "^8.23.1",
-    "ws": "^8.18.0"
-  }
+  "dependencies": {}
 }

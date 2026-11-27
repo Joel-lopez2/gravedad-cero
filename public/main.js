@@ -8,6 +8,8 @@ import {
   buildMap, buildDebris, FLOOR_Y, FLOOR_R, HAZ, GEYSER, geyserOn, devilPos, spinRing, throughRing, pushOut, nearestSurface, segSphere, segAsteroids, mulberry32, streakBuff, HEAD, BODY, AIM_MAGNET, XP,
 } from './shared.js';
 import * as S from './sfx.js';
+import { openSocket, closeNet } from './net.js';
+import { SUPABASE } from './config.js';
 import { buildSpace, rockyPlanet } from './space.js';
 import { buildCharacter, buildBlaster, buildSniper, buildShotgun, buildArmFor, cloneCharMat, applyDetail, SPECIES_GROUPS, CHAR_MODELS } from './characters.js';
 
@@ -1938,13 +1940,26 @@ let curTab = 'play', passView = null, lvlView = null;   // pestaña del menú y 
 
 // ============================================================ red
 let leaving = false;
+// conexión con la sala por PeerJS (net.js): quien crea la sala hace de servidor en su navegador
 function connect() {
-  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-  ws = new WebSocket(`${proto}://${location.host}`);
-  ws.onopen = async () => { await Promise.race([accountReady, new Promise(r => setTimeout(r, 4000))]); if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'join', pilot: pilotCode, loadout: me.loadout, name: publicName(), ...(playKind === 'public' ? { public: publicMode } : joinHow === 'create' ? { create: true, code: $('newCodeIn').value.trim() } : { room: $('roomIn').value.trim(), mustExist: true }), species: me.species, color: me.color, accessory: me.accessory })); };
+  const clean = v => v.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+  const kind = playKind === 'public' ? { public: publicMode }
+    : joinHow === 'create' ? { create: true, code: clean($('newCodeIn').value) || randomCode() }
+    : { room: clean($('roomIn').value) };
+  if (kind.create && kind.code.length < 3) { $('joinError').textContent = 'El código de la sala tiene que tener entre 3 y 6 letras o números.'; return; }
+  if (!kind.public && !kind.create && !kind.room) { $('joinError').textContent = 'Escribe el código de la sala.'; return; }
+  $('joinError').textContent = kind.public ? 'Buscando partida…' : kind.create ? 'Abriendo la sala…' : 'Conectando con la sala…';
+  ws = openSocket(kind);
+  ws.onopen = async () => {
+    $('joinError').textContent = '';
+    await Promise.race([accountReady, new Promise(r => setTimeout(r, 4000))]);
+    if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'join', level: playerLevel(), loadout: me.loadout, name: publicName(),
+      ...(kind.public ? { public: kind.public } : kind.create ? { create: true, code: kind.code } : { room: kind.room, mustExist: true }),
+      species: me.species, color: me.color, accessory: me.accessory }));
+  };
   ws.onmessage = e => onMsg(JSON.parse(e.data));
-  ws.onclose = () => { if (leaving) { leaving = false; return; } if (me.id) { $('joinError').textContent = 'Se perdió la conexión con el servidor. Recarga la página para volver.'; } me.id = null; room = null; renderScreens(); };
-  ws.onerror = () => { $('joinError').textContent = 'No se pudo conectar con el servidor. Comprueba que está arrancado.'; };
+  ws.onclose = () => { if (leaving) { leaving = false; return; } if (me.id) { $('joinError').textContent = 'Se ha cortado la conexión con la sala: puede que el anfitrión haya salido.'; } me.id = null; room = null; closeNet(); renderScreens(); };
+  ws.onerror = msg => { $('joinError').textContent = typeof msg === 'string' ? msg : 'No se pudo conectar con la sala.'; };
 }
 const sendMsg = o => ws && ws.readyState === 1 && ws.send(JSON.stringify(o));
 
@@ -3788,11 +3803,25 @@ const playerLevel = () => levelFromXp(profile.xp);
 // ---------- cuenta del piloto: el progreso vive en el servidor; aquí solo queda una copia para enseñarlo rápido ----------
 const ACCOUNT_KEY = 'gc-cuenta';
 let pilotCode = localGet(ACCOUNT_KEY) || '', codeShown = false, accountNote = '';
+const cloudOn = () => !!(SUPABASE.url && SUPABASE.anonKey);
+async function rpc(fn, args = {}) {
+  const r = await fetch(`${SUPABASE.url.replace(/\/$/, '')}/rest/v1/rpc/${fn}`, { method: 'POST',
+    headers: { apikey: SUPABASE.anonKey, Authorization: `Bearer ${SUPABASE.anonKey}`, 'Content-Type': 'application/json' }, body: JSON.stringify(args) });
+  if (!r.ok) { const e = new Error('No se pudo abrir tu progreso ahora mismo. Prueba en un momento.'); e.status = r.status; throw e; }
+  return r.json();
+}
 async function openAccount(code) {
-  const r = await fetch('/api/piloto', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) });
-  let j = {}; try { j = await r.json(); } catch { /* respuesta vacía */ }
-  if (!r.ok) { const e = new Error(j.error || 'No se pudo conectar con el servidor.'); e.status = r.status; throw e; }
-  return j;
+  if (!cloudOn()) throw new Error('Las cuentas en la nube todavía no están configuradas: tu progreso se guarda en este navegador.');
+  if (!code) return rpc('piloto_nuevo');
+  const data = await rpc('piloto_abrir', { code });
+  if (!data) { const e = new Error('Ese código de piloto no existe. Revisa que esté bien escrito.'); e.status = 404; throw e; }
+  return { code: code.toUpperCase().trim(), profile: data };
+}
+// guarda el progreso en la nube; si falla, queda en este navegador y se vuelve a intentar en la siguiente partida
+async function saveAccount() {
+  if (!cloudOn() || !pilotCode) return false;
+  try { return !!(await rpc('piloto_guardar', { code: pilotCode, nuevo: { xp: profile.xp, lastDay: profile.lastDay || null, stats: profile.stats } })); }
+  catch { return false; }
 }
 function applyServerProfile(p) {
   profile.xp = p.xp; profile.lastDay = p.lastDay; profile.stats = { ...profile.stats, ...p.stats };
@@ -3802,10 +3831,14 @@ function applyServerProfile(p) {
   if (curTab === 'locker') renderLocker();
 }
 function useAccount(j) {
+  // si en este navegador hay más progreso del mismo piloto (una partida que no llegó a guardarse), se conserva y se sube
+  const ahead = j.code === pilotCode && profile.xp > (j.profile.xp || 0);
   pilotCode = j.code; localSet(ACCOUNT_KEY, pilotCode);
-  applyServerProfile(j.profile); renderAccount();
+  if (ahead) saveAccount(); else applyServerProfile(j.profile);
+  renderAccount();
 }
 const accountReady = (async () => {
+  if (!cloudOn()) { accountNote = 'Tu progreso se guarda solo en este navegador.'; renderAccount(); return; }
   try {
     try { useAccount(await openAccount(pilotCode)); }
     catch (e) {
@@ -3817,7 +3850,7 @@ const accountReady = (async () => {
   renderAccount();
 })();
 function renderAccount() {
-  $('pfCode').textContent = !pilotCode ? 'Sin conexión con el servidor' : codeShown ? pilotCode : 'GC-••••-••••-••••-••••';
+  $('pfCode').textContent = !pilotCode ? (cloudOn() ? 'Sin conexión con la base de datos' : 'Solo en este navegador') : codeShown ? pilotCode : 'GC-••••-••••-••••-••••';
   $('pfShow').textContent = codeShown ? 'Ocultar' : 'Mostrar';
   $('pfShow').disabled = $('pfCopy').disabled = !pilotCode;
   $('pfMsg').textContent = accountNote;
@@ -3995,14 +4028,22 @@ $('lvlUpOk').addEventListener('click', closeLevelUp);
 $('lvlUp').addEventListener('keydown', e => { if (e.key === 'Escape') closeLevelUp(); });
 
 // fin de partida: el servidor manda la experiencia ganada y el progreso ya guardado en la cuenta
-function onMatchXp(m) {
-  const before = playerLevel();
-  if (m.profile) applyServerProfile(m.profile);
+async function onMatchXp(m) {
+  const before = playerLevel(), today = new Date().toISOString().slice(0, 10), daily = profile.lastDay !== today;
+  const parts = [...(m.parts || []), ...(daily ? [['Primera partida del día', XP.daily]] : [])];
+  const gain = parts.reduce((a, [, n]) => a + n, 0), s = m.stats || {}, st = profile.stats;
+  profile.xp += gain; profile.lastDay = today;
+  st.matches++; if (m.won) st.wins++;
+  st.kills += s.kills || 0; st.deaths += s.deaths || 0; st.assists += s.assists || 0; st.best = Math.max(st.best, s.best || 0);
+  st.heads += s.heads || 0; st.minutes += s.minutes || 0;
+  saveProfile(); renderLevel();
+  m = { ...m, gain, parts, saved: true };
   const after = playerLevel(), { k, into, need } = xpProgress();
   $('rXp').hidden = false; $('rXpGain').textContent = `+${m.gain} de experiencia`;
   $('rXpGain').title = (m.parts || []).map(([why, n]) => `${why} +${n}`).join(', ');
   $('rXpFill').style.transform = `scaleX(${Math.min(1, Math.max(0, k)).toFixed(3)})`;
-  $('rXpText').textContent = !m.saved ? 'Sin cuenta conectada: esta partida no se ha guardado' : after > before ? `¡Subes al nivel ${after}!` : `Nivel ${after}: ${into} / ${need}`;
+  $('rXpText').textContent = after > before ? `¡Subes al nivel ${after}!` : `Nivel ${after}: ${into} / ${need}`;
+  if (cloudOn() && !(await saveAccount())) $('rXpText').textContent += ' (no se pudo guardar en la nube; se guardará en la siguiente)';
   if (after > before) {
     pendingLevelUp = { from: before, to: after };
     setTimeout(() => showBanner(`¡Nivel ${after}!`, 'Al volver a la sala verás lo que has desbloqueado', true), 600);
@@ -4535,7 +4576,8 @@ $('leaveBtn').addEventListener('click', () => {
 });
 function leaveMatch() {
   leaving = true; sceneHidden = false;
-  if (ws) ws.close();   // el servidor te quita de la sala; si eras admin, pasa a otro jugador
+  if (ws) ws.close();   // el anfitrión te quita de la sala; si eras tú el anfitrión, la sala se cierra
+  closeNet();
   ws = null; me.id = null; room = null; me.alive = false; me.grab = null;
   if (me.avatar) { disposeAvatar(me.avatar); me.avatar = null; }
   for (const o of others.values()) disposeAvatar(o.av);
