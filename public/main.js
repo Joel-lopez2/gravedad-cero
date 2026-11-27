@@ -3566,13 +3566,7 @@ function updateHUD(now) {
   $("fuelFill").style.strokeDashoffset = String(100 - me.fuel * 100); $("fuelBox").classList.toggle("low", me.fuel < 0.25);
   $('fuelBox').classList.toggle('grab', !!me.grab);
   $('fuelText').textContent = me.grab ? 'Agarrado' : `${Math.round(me.fuel * 100)}%`;
-  const reloading = now < me.reloadUntil;
-  $('ammo').classList.toggle('reloading', reloading);
-  $('ammoNum').textContent = reloading ? '…' : me.ammo;
-  const left = Math.max(0, me.specialReadyAt - now) / (ABILITIES[me.loadout.ability].cooldown * 1000);
-  $('wName').textContent = WEAPONS[me.curW].name; $('ammoMax').textContent = `/${WEAPONS[me.curW].ammo}`;
-  $("special").style.setProperty("--cd", (1 - left).toFixed(3));
-  $('special').classList.toggle('ready', left <= 0);
+  updateWeaponHud(now);
   const ch = $('crosshair');
   ch.className = 'xh ' + settings.crosshair + (me.onTarget ? ' target' : '');
   ch.style.setProperty('--spread', settings.crossDynamic ? spread.toFixed(3) : '0');
@@ -3689,6 +3683,44 @@ $('spinLeft').addEventListener('click', () => nudgeSpin(-1));
 $('spinRight').addEventListener('click', () => nudgeSpin(1));
 
 // ---------- equipamiento (arma y habilidad) ----------
+// ---------- panel de armas y habilidad (abajo a la derecha) ----------
+// Las dos armas que llevas, siempre en el mismo orden (1 tu arma, 2 el bláster): la que usas se ilumina y enseña la
+// munición en grande con una barra de un segmento por bala; la otra queda pequeña con su munición. La habilidad
+// muestra su icono, un anillo que se llena y los segundos que faltan.
+let wHudKey = '';
+function buildWeaponHud() {
+  const list = me.loadout.weapon === 'blaster' ? ['blaster'] : [me.loadout.weapon, 'blaster'];
+  $('wSlots').innerHTML = list.map((w, i) => {
+    const key = keyName(settings.binds[i ? 'weapon2' : 'weapon1'][0]) || String(i + 1), W = WEAPONS[w];
+    return `<div class="wSlot" data-w="${w}">`
+      + `<div class="wTop"><kbd>${key}</kbd><span class="wIco">${GEAR_ICONS[w]}</span><span class="wNm">${W.name}</span><span class="wMini"></span></div>`
+      + `<div class="wAmmo"><b></b><span>/${W.ammo}</span><em>Recargar con ${keyName(settings.binds.reload[0]) || 'R'}</em></div>`
+      + `<div class="wBar" style="--n:${W.ammo}"><i></i></div></div>`;
+  }).join('');
+  const A = ABILITIES[me.loadout.ability];
+  $('specialIco').innerHTML = GEAR_ICONS[me.loadout.ability] || '';
+  $('specialName').textContent = A.name;
+  $('specialKey').textContent = keyName(settings.binds.charge[0]) || 'V';
+  $('special').title = `${A.name} (tecla ${keyName(settings.binds.charge[0]) || 'V'})`;
+}
+function updateWeaponHud(now) {
+  const key = me.loadout.weapon + me.loadout.ability + settings.binds.weapon1[0] + settings.binds.weapon2[0] + settings.binds.reload[0] + settings.binds.charge[0];
+  if (key !== wHudKey) { wHudKey = key; buildWeaponHud(); }
+  for (const el of $('wSlots').children) {
+    const w = el.dataset.w, W = WEAPONS[w], on = w === me.curW;
+    const ammo = on ? me.ammo : (me.ammoBy[w] ?? W.ammo), until = on ? me.reloadUntil : (me.reloadBy[w] || 0);
+    const reloading = now < until, low = !reloading && ammo <= Math.max(1, Math.floor(W.ammo * 0.25));
+    el.classList.toggle('on', on); el.classList.toggle('reloading', reloading); el.classList.toggle('low', low);
+    el.querySelector('.wAmmo b').textContent = reloading ? 'Recargando' : ammo;
+    el.querySelector('.wMini').textContent = reloading ? '…' : ammo;
+    const k = reloading ? 1 - (until - now) / (W.reload * 1000) : ammo / W.ammo;
+    el.querySelector('.wBar i').style.transform = `scaleX(${Math.max(0, Math.min(1, k)).toFixed(3)})`;
+  }
+  const cd = ABILITIES[me.loadout.ability].cooldown * 1000, rest = Math.max(0, me.specialReadyAt - now);
+  $('special').style.setProperty('--cd', (1 - rest / cd).toFixed(3));
+  $('special').classList.toggle('ready', rest <= 0);
+  $('specialCd').textContent = rest > 0 ? Math.ceil(rest / 1000) : '';
+}
 const GEAR_ICONS = {
   blaster: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10h12l2-2h3v5h-3l-1 1H9l-1 5H5l1-5H3v-4Z" fill="currentColor"/></svg>',
   sniper: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 11h15V9h4v2h3v2h-3l-2 1H8l-1 5H5l1-5H1v-3Zm8-4h5v2H9V7Z" fill="currentColor"/></svg>',

@@ -385,18 +385,52 @@ button.danger.confirm { background: #ff5c7a; color: #2a0610; border-color: #ff5c
 #fuelBox.grab b { color: #6ff3ff; font-size: 16px; }
 
 /* arma y habilidad (abajo a la derecha) */
-#weapon { right: 16px; bottom: 16px; padding: 12px 18px 12px 12px; display: flex; align-items: center; gap: 14px; }
-#special { --cd: 1; position: relative; width: 54px; height: 54px; display: grid; place-items: center; color: #6ff3ff;
-  background: conic-gradient(rgba(111, 243, 255, .35) calc(var(--cd) * 360deg), rgba(255, 255, 255, .06) 0); border-radius: 50%; }
-#special::after { content: ''; position: absolute; inset: 4px; border-radius: 50%; background: rgba(6, 14, 38, .92); }
-#special svg { position: relative; z-index: 1; width: 26px; height: 26px; }
-#special kbd { position: absolute; z-index: 2; right: -6px; bottom: -6px; font: 400 12px var(--hud); padding: 2px 6px; color: #06102a; background: #6ff3ff; border-radius: 3px; }
-#special.ready { background: conic-gradient(#6ff3ff 360deg, #6ff3ff 0); }
-#special:not(.ready) svg { opacity: .45; }
-.wInfo small { display: block; font: 500 12px var(--hudtext); color: #a9cde6; }
-#ammo { font: 400 40px/1 var(--hud); font-variant-numeric: tabular-nums; }
-#ammo span { font-size: 18px; color: #a9cde6; }
-#ammo.reloading b { color: #a9cde6; }
+#weapon { right: 16px; bottom: 16px; padding: 14px 18px 14px 14px; display: flex; align-items: center; gap: 16px; }
+.abil { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.abil small { font: 500 12px var(--hudtext); color: #a9cde6; white-space: nowrap; }
+#special { --cd: 1; position: relative; width: 64px; height: 64px; display: grid; place-items: center; color: #6ff3ff;
+  background: conic-gradient(rgba(111, 243, 255, .55) calc(var(--cd) * 360deg), rgba(255, 255, 255, .08) 0); border-radius: 50%; }
+#special::after { content: ''; position: absolute; inset: 4px; border-radius: 50%; background: rgba(6, 14, 38, .94); }
+#special .sIco { position: relative; z-index: 1; width: 28px; height: 28px; display: grid; }
+#special .sIco svg { width: 100%; height: 100%; }
+#special b { position: absolute; z-index: 2; inset: 0; display: grid; place-items: center; font: 400 22px var(--hud); color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, .8); }
+#special b:empty { display: none; }
+#special:not(.ready) .sIco { opacity: .28; }
+#special kbd { position: absolute; z-index: 3; right: -6px; bottom: -4px; font: 400 12px var(--hud); padding: 2px 6px; color: #06102a; background: #6ff3ff; border-radius: 3px; }
+#special.ready { background: conic-gradient(#6ff3ff 360deg, #6ff3ff 0); box-shadow: 0 0 14px rgba(111, 243, 255, .45); }
+#special.ready::after { background: rgba(10, 30, 60, .94); }
+
+.wSlots { display: flex; flex-direction: column; gap: 8px; min-width: 210px; }
+.wSlot { opacity: .5; }
+.wSlot.on { opacity: 1; }
+.wTop { display: flex; align-items: center; gap: 8px; font: 500 13px var(--hudtext); color: #a9cde6; }
+.wTop kbd { font: 400 12px var(--hud); padding: 1px 6px; border-radius: 3px; color: #a9cde6; border: 1px solid rgba(169, 205, 230, .5); }
+.wSlot.on .wTop kbd { color: #06102a; background: #6ff3ff; border-color: #6ff3ff; }
+.wIco { width: 30px; height: 30px; display: grid; color: #a9cde6; }
+.wIco svg { width: 100%; height: 100%; }
+.wSlot.on .wIco { color: #6ff3ff; }
+.wSlot.on .wNm { color: #fff; }
+.wMini { margin-left: auto; font: 400 16px var(--hud); color: #a9cde6; font-variant-numeric: tabular-nums; }
+.wSlot.on .wMini { display: none; }
+.wAmmo, .wBar { display: none; }
+.wSlot.on .wAmmo { display: flex; align-items: baseline; gap: 4px; margin-top: 2px; }
+.wAmmo b { font: 400 42px/1 var(--hud); color: #fff; font-variant-numeric: tabular-nums; }
+.wAmmo span { font: 400 18px var(--hud); color: #a9cde6; }
+.wAmmo em { display: none; margin-left: auto; font: 600 12px var(--hudtext); font-style: normal; color: #ffb347; }
+.wSlot.low .wAmmo b { color: #ffb347; }
+.wSlot.low .wAmmo em { display: block; }
+.wSlot.reloading .wAmmo b { font-size: 22px; color: #ffb347; }
+.wSlot.reloading .wAmmo span { display: none; }
+/* barra de munición: un segmento por bala (los huecos se dibujan encima) */
+.wSlot.on .wBar { display: block; position: relative; height: 7px; margin-top: 6px; background: rgba(255, 255, 255, .1); overflow: hidden; }
+.wBar i { position: absolute; inset: 0; transform-origin: left; background: #6ff3ff; }
+.wBar::after { content: ''; position: absolute; inset: 0;
+  background: repeating-linear-gradient(90deg, transparent 0 calc(100% / var(--n) - 2px), rgba(6, 14, 38, .95) calc(100% / var(--n) - 2px) calc(100% / var(--n))); }
+.wSlot.low .wBar i, .wSlot.reloading .wBar i { background: #ffb347; }
+.wSlot.low:not(.reloading) .wAmmo b { animation: lowAmmo 1s ease-in-out infinite alternate; }
+@keyframes lowAmmo { to { opacity: .55; } }
+@media (prefers-reduced-motion: reduce) { .wSlot.low .wAmmo b { animation: none; } }
+
 
 /* carteles y avisos */
 #banner { position: absolute; left: 50%; top: 24%; transform: translateX(-50%); display: grid; justify-items: center; text-align: center; animation: banner 1.8s ease-out forwards; }

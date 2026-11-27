@@ -236,15 +236,13 @@
       <b id="fuelText">100%</b><small>Combustible · Shift sprint</small>
     </div>
 
-    <section id="weapon" class="hpanel">
-      <div id="special" title="Lanzador de cargas (tecla V)">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 6.5V3m-3 1h6" stroke="currentColor" stroke-width="2" fill="none"/><circle cx="12" cy="13" r="2.5" fill="currentColor"/></svg>
-        <kbd>V</kbd>
+    <!-- armas que llevas (las dos, siempre en el mismo orden) y habilidad con su recarga -->
+    <section id="weapon" class="hpanel" aria-label="Armas y habilidad">
+      <div class="abil">
+        <div id="special"><span id="specialIco" class="sIco"></span><b id="specialCd"></b><kbd id="specialKey">V</kbd></div>
+        <small id="specialName">Carga</small>
       </div>
-      <div class="wInfo">
-        <small id="wName">Bláster</small>
-        <div id="ammo"><b id="ammoNum">30</b><span id="ammoMax">/30</span></div>
-      </div>
+      <div id="wSlots" class="wSlots"></div>
     </section>
 
     <div id="banner" hidden><b id="bannerTitle"></b><small id="bannerSub"></small></div>
