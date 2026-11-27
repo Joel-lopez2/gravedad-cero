@@ -922,3 +922,12 @@ body.touch #radarBox { transform: scale(.72); transform-origin: left top; }
 .codeUse div { display: flex; gap: 8px; }
 .codeUse input { flex: 1; min-width: 0; font: 600 15px ui-monospace, Consolas, monospace; padding: 7px 10px; text-transform: uppercase; }
 #pfMsg:empty { display: none; }
+
+/* mira telescópica del francotirador (primera persona, apuntando) */
+#scope { position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(circle at 50% 50%, transparent 0, transparent min(34vh, 34vw), rgba(2, 4, 10, .96) calc(min(34vh, 34vw) + 2px));
+  transition: opacity .1s linear; }
+#scope::before, #scope::after { content: ''; position: absolute; left: 50%; top: 50%; background: rgba(0, 0, 0, .75); }
+#scope::before { width: min(68vh, 68vw); height: 1px; transform: translate(-50%, -50%); }
+#scope::after { width: 1px; height: min(68vh, 68vw); transform: translate(-50%, -50%); }
+@media (prefers-reduced-motion: reduce) { #scope { transition: none; } }

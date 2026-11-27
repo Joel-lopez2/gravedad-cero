@@ -2702,8 +2702,11 @@ function ensureViewModel() {
   return viewModel;
 }
 function updateViewModel(dt, active) {
+  // francotirador apuntando en primera persona: se mira por la mira telescópica y el arma no se dibuja (antes tapaba toda la vista)
+  const scoped = active && me.alive && me.curW === 'sniper' && aimK > 0.55;
+  $('scope').hidden = !scoped; if (scoped) $('scope').style.opacity = Math.min(1, (aimK - 0.55) / 0.3).toFixed(2);
   if (!active) { if (viewModel) viewModel.group.visible = false; return; }
-  const vm = ensureViewModel(); vm.group.visible = true;
+  const vm = ensureViewModel(); vm.group.visible = !scoped;
   if (vm.w !== me.curW) {   // en primera persona también se ve el arma que llevas (francotirador o escopeta de TRELLIS)
     vm.w = me.curW; setGunLook(vm, me.curW);
     vm.group.traverse(o => { if (o.isMesh) { o.castShadow = false; o.frustumCulled = false; } });
@@ -2714,7 +2717,7 @@ function updateViewModel(dt, active) {
   const bob = Math.sin(t * 7) * 0.008 * move, sway = Math.sin(t * 1.6) * 0.004;
   // al apuntar el arma va al centro; si no, a un lado (ajustable) y con el tamaño elegido
   const x = THREE.MathUtils.lerp(0.3 + settings.vmOffset * 0.18, 0, aimK);
-  const y = THREE.MathUtils.lerp(-0.3, -0.2, aimK) + bob + sway;
+  const y = THREE.MathUtils.lerp(-0.3, me.curW === 'blaster' ? -0.2 : -0.27, aimK) + bob + sway;   // las armas grandes, algo más bajas al apuntar
   const z = THREE.MathUtils.lerp(-0.75, -0.6, aimK) + recoil * 0.07;
   vm.group.position.set(x, y, z);
   vm.group.scale.setScalar(settings.vmScale);
