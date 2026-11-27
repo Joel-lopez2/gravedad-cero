@@ -1,0 +1,175 @@
+# Gravedad Cero — documentación del DevChallenge 3
+
+**Proyecto intermodular DAM · INS Baix Camp**
+Juego multijugador en el navegador hecho con agentes de IA, del 24 al 27 de noviembre de 2026.
+
+> Los apartados marcados con ✍️ son para que el alumno los complete o los diga con sus propias palabras en la
+> exposición. Son opiniones y decisiones suyas, y el agente no debe inventarlas.
+
+---
+
+## 1. El juego en una frase
+
+Un shooter multijugador en **gravedad cero**: cada jugador es un piloto con mochila propulsora que vuela en 3D entre
+asteroides, estaciones y planetas, y gana el primero que llega a 15 derribos (o el equipo que cumple el objetivo
+de su modo).
+
+| Requisito del enunciado | Cómo lo cumple Gravedad Cero |
+|---|---|
+| Más de un jugador, sala de espera y alguien que inicia | Partidas **públicas** por modo, que empiezan solas con cuenta atrás, y salas **privadas** con código (por ejemplo `?sala=ABC12`). En las privadas, quien crea la sala elige el mapa, el modo, los bots, el tiempo y los derribos, y pulsa **Empezar** (es el rol de *master*). |
+| Login (opcional) | **Cuenta automática** sin contraseña: al entrar se crea un código de piloto secreto (`GC-XXXX-XXXX-XXXX-XXXX`) que sirve para recuperar el progreso en otro ordenador. |
+| Tablero con jugadores repartidos y un objetivo | 6 mapas generados por código (asteroides, chatarrería orbital, Luna, Marte, planeta alienígena y anillo de gas). Los jugadores aparecen en puntos al azar. Hay 4 objetivos: todos contra todos (15 derribos), por equipos, rey de la colina y captura de bandera. |
+| Cada jugador en su máquina, comunicación asíncrona | **WebSockets**. El servidor (Node.js) es el que manda: decide los impactos, la vida, los derribos y la experiencia, y envía la situación de la partida 20 veces por segundo. |
+| Endpoint que gestiona la partida y devuelve el ganador | El servidor lleva cada sala y al acabar envía a todos el resultado: ganador, podio, estadísticas y experiencia ganada. También hay `POST /api/piloto` (cuentas) y `GET /salud` (comprobación del hosting). |
+| Saber qué jugador eres | Cada jugador tiene nombre visible, color y personaje, y en partida sale «Tú» en la clasificación y en el radar. |
+| Guardar partidas (opcional) | Se guarda el **progreso de cada piloto** (nivel, experiencia y estadísticas) en el servidor: en Postgres (Supabase) al publicarlo, o en un archivo al jugar en local. |
+| Estética, usabilidad y accesibilidad | Modelos 3D generados con IA, iluminación con bloom, ajustes completos (sensibilidad, campo de visión, teclas reasignables, gráficos y audio), **modos para daltónicos**, opción de reducir animaciones, **controles táctiles**, **modo panel táctil** para Chromebook y textos ajustables. |
+
+---
+
+## 2. Herramientas de IA utilizadas
+
+| Herramienta | Para qué |
+|---|---|
+| **Claude Code** (aplicación de escritorio, modelo Claude Opus) | El agente principal: escribió y corrigió todo el código, probó el juego en el navegador y en scripts, y preparó Git, la publicación y esta documentación. |
+| **Modal** (GPU en la nube, L40S) | Ejecutar modelos de IA de generación que no caben en un portátil. |
+| **SDXL** (imágenes) | Imagen de referencia de cada objeto antes de pasarlo a 3D (y las texturas del primer prototipo, con FLUX.1-schnell). |
+| **TRELLIS** de Microsoft (imagen a 3D, licencia MIT) | Convertir esas imágenes en modelos 3D `.glb` con textura: rocas, armas, piezas de cada mapa, 11 cabezas de personaje, chistera y corona (37 modelos en el juego). |
+| **ACE-Step** (música, Apache 2.0) | Las dos pistas de música (menú y partida). |
+| **ThreeKit / blocksfield** (*skill* para agentes) | Base de three.js con iluminación, posprocesado y cámara ya resueltos, para que el agente compusiera el juego sin escribir el motor desde cero. |
+| *Skills* de Claude: `frontend-design`, `ui-ux-pro-max`, `three-best-practices` | Pautas de diseño de interfaz, accesibilidad y buenas prácticas de three.js que el agente consultaba antes de tocar la interfaz o el 3D. |
+| **Engram** (memoria persistente) | Guardar las decisiones y los errores resueltos entre sesiones, para que el agente no repitiera fallos tras reiniciar o resumir la conversación. |
+| Navegador integrado y Chrome controlados por el agente | Jugar las partidas de prueba, hacer capturas y estudiar el juego de referencia. |
+
+Los efectos de sonido no son de una IA generativa: el agente los programó como síntesis con Web Audio.
+
+---
+
+## 3. La idea y cómo se le pidió al agente
+
+1. **Primer intento: un juego de carreras** (24 nov). El primer mensaje fue: *«quiero montar un juego, tenemos el
+   repositorio de la skill blocksfield y el uso de gráfica con Modal»*. El agente hizo un juego de carreras
+   multijugador con texturas y música generadas en Modal.
+2. **Cambio de rumbo.** El alumno vio que la calidad gráfica de blocksfield era la que quería y que el juego de
+   carreras no le convencía, así que pidió **empezar de cero** con una idea concreta: un *battle royale* en gravedad
+   cero (tomó como referencia de género un juego de CrazyGames). Puso una **regla de trabajo** que se mantuvo todo
+   el proyecto: *«todas las ideas nuevas tienen que pasar»* por su aprobación; los errores se arreglan
+   directamente.
+3. **Jugabilidad aprendida jugando.** En lugar de describir lo que quería, le pidió al agente que **jugara al juego
+   de referencia** en el navegador y aprendiera de él (controles, miras, ritmo de los combates, pantalla). El agente
+   propuso una lista de mejoras y el alumno respondió *«Todas»*.
+4. **Iteración con capturas.** La mayoría de mensajes llevan **capturas de pantalla** con el fallo señalado, por
+   ejemplo *«hay doble arma y las armas están mal posicionadas en la mano»* o *«con el franco en primera persona al
+   apuntar te tapa toda la cámara»*.
+5. **Requisitos largos pegados.** Para la pantalla de ajustes, el alumno pegó una lista investigada de los ajustes
+   que tienen los *shooters* profesionales y pidió *«haz los que se puedan implementar»*.
+6. **Revisión y cierre.** Al final pidió una revisión completa (*«revisa todo el juego íntegro y ve apuntando
+   errores»*), una auditoría de seguridad (*«revisa el código: seguridad, código Frankenstein…»*) y la preparación
+   para publicarlo.
+
+---
+
+## 4. Los prompts más importantes y qué contestó el agente
+
+La conversación completa (106 mensajes del alumno con la respuesta del agente) está exportada en
+[`conversacion-con-claude.md`](conversacion-con-claude.md). Estos son los momentos que cambiaron el proyecto:
+
+| Prompt del alumno (resumido) | Qué hizo el agente | Por qué importa |
+|---|---|---|
+| «Crearemos un juego desde cero… esta es la idea que más me gusta… las ideas nuevas tienen que pasar por mí» | Planteó el diseño (personajes, armas, modo y mapa), esperó aprobación y construyó la primera versión jugable con bots. | Fijó la forma de trabajar: el agente propone y el alumno decide. |
+| «Ve a probar el juego con partidas y aprende… ahora es muy difícil y muy tosco, la IA siempre va a por ti» | Jugó la referencia, midió el daño, el ritmo y los controles, y propuso cambios (bots que eligen objetivo por cercanía, frenado automático, mira fina, radar). | El agente investigó por su cuenta en lugar de inventar. |
+| «Para todos los objetos 3D… utiliza Modal TRELLIS para que estén de mucha mejor calidad» | Creó una tubería imagen → 3D en Modal (SDXL + TRELLIS) y generó 31 modelos nuevos. | Es el mayor salto de calidad visual del proyecto. |
+| «¿Se podría hacer para los personajes también?» | Explicó que un cuerpo animado no se puede generar así (TRELLIS da mallas rígidas) y propuso hacer solo las cabezas y los accesorios con IA. | El agente dijo lo que no se podía hacer y dio una alternativa. |
+| «Optimiza al máximo, se notan bajones» | Encontró causas reales: cambiar el número de luces recompilaba todos los materiales, y algunas texturas se creaban en plena partida. | Muestra depuración de rendimiento, no solo «bajar la calidad». |
+| «Revisa el código: seguridad, código Frankenstein…» | Encontró que un paquete roto podía tumbar el servidor, que se aceptaban mensajes de 100 MB y que no había límites de mensajes. Lo arregló y lo comprobó con un script de ataques. | Seguridad comprobada con pruebas, no solo revisada a ojo. |
+| «Que falta para completar el juego» | Señaló que la experiencia la calculaba el navegador (se podía trucar) y propuso calcularla en el servidor con cuentas. | El agente detectó un problema de diseño que el alumno no había visto. |
+
+---
+
+## 5. ¿Hubo que investigar o lo resolvió todo la IA?
+
+**Investigación del alumno:**
+- Eligió las herramientas de partida: el repositorio de la *skill* blocksfield, la cuenta de Modal con créditos de
+  GPU y un artículo sobre las mejores *skills* de Claude para 3D y videojuegos.
+- Buscó el juego de referencia y decidió el género.
+- Investigó qué ajustes tiene un *shooter* profesional y se los pasó al agente como lista.
+- ✍️ *Contar aquí qué buscaste por tu cuenta (por ejemplo: qué es TRELLIS, cómo funcionan los WebSockets, qué es
+  Render o Supabase) y si lo comprobaste o lo aceptaste tal cual.*
+
+**Lo que propuso la IA y se aceptó tras entenderlo:**
+- WebSockets con servidor que manda, frente a cada navegador decidiendo sus impactos.
+- TRELLIS para pasar de imagen a 3D, y la explicación de por qué el dibujado 3D no se puede hacer en la GPU de
+  Modal (cada jugador dibuja en su ordenador 60 veces por segundo).
+- Render y Supabase para publicarlo gratis. El agente avisó de que Render gratis borra los archivos al reiniciar y
+  que por eso hacía falta una base de datos aparte.
+- ✍️ *Decir qué parte de esto investigaste tú y qué parte copiaste de lo que sugirió la IA (el enunciado lo
+  pregunta expresamente).*
+
+---
+
+## 6. ¿Funcionó todo a la primera?
+
+No. Estos son ejemplos reales de lo que falló y cómo se corrigió, ya sea reformulando el prompt o el código:
+
+| Qué falló | Cómo se detectó | Cómo se arregló |
+|---|---|---|
+| El disco D: se llenó a mitad del proyecto | Error al guardar | El agente copió el proyecto a C: sin borrar nada de D:. |
+| El bláster generado con TRELLIS eran **dos pistolas cruzadas** | Captura del alumno: «hay doble arma» | Se hizo el bláster en código y se dejó TRELLIS para las otras armas. |
+| SDXL dibujaba **varios objetos** en una imagen (dos rifles, contenedores apilados) | El agente revisó las imágenes antes de pasarlas a 3D | Otras semillas, *prompts* negativos más fuertes y recorte manual del objeto. |
+| La cámara **giraba sola** | El alumno lo notó jugando | Chrome mandaba saltos falsos del ratón al capturarlo: se ignoran los saltos imposibles y se lee el movimiento sin procesar. |
+| **Tirones** al cargar y al empezar la partida | El alumno: «se notan bajones» | Las luces se dejaron fijas para no recompilar shaders, se crean las cosas por adelantado y se precalienta la escena durante la carga. |
+| Cristales **flotando** en el aire | Captura del alumno | Al cambiar las rocas por modelos TRELLIS, los cristales se recolocan lanzando un rayo contra la roca nueva. |
+| No se podía **salir de la estación** espacial | El alumno lo probó | Se rehicieron las colisiones de los huecos de atraque. |
+| Las fotos de los personajes salían con las **cabezas viejas** | Captura del alumno | Se hacían antes de que cargaran los modelos: ahora esperan a que estén listos. |
+| Tres cabezas **miraban hacia atrás** | Comprobación del agente en el navegador | Giro propio por especie. |
+| El francotirador **tapaba toda la vista** al apuntar | Captura del alumno | Mira telescópica: al apuntar no se dibuja el arma. |
+| La experiencia **se podía trucar** | Revisión del agente | La calcula el servidor y se guarda en la cuenta. |
+| Un script del propio agente metió un **carácter invisible** en el código | Las pruebas fallaron (la compresión no se activaba) | El agente lo encontró mirando los bytes del archivo y lo corrigió. |
+| **Límite de uso** de Claude (5 horas) a mitad del trabajo | Mensaje de límite | El alumno escribió «Inténtalo de nuevo» al reiniciarse y el agente siguió donde estaba (con la memoria Engram). |
+
+**Reformulaciones de prompts que funcionaron mejor:**
+- Pasar de describir con palabras a **mandar capturas** con el fallo.
+- Pedir que el agente **jugara y probara** él mismo, en vez de solo programar.
+- Pedir **«propónmelas»** antes de **«hazlas»**: el agente presentaba opciones y el alumno elegía.
+- ✍️ *Añadir algún prompt que tuviste que repetir o reescribir porque el agente no te entendió.*
+
+---
+
+## 7. Tecnología del proyecto
+
+- **Cliente:** HTML, CSS y JavaScript con **three.js** (3D) y ThreeKit (iluminación, posprocesado y cámara).
+- **Servidor:** **Node.js** con la librería **ws** (WebSockets). Una sola fuente de reglas, `shared.js`, la usan
+  tanto el cliente como el servidor.
+- **Datos:** **Postgres** en Supabase (en producción) o un archivo JSON (en local).
+- **Publicación:** **Render** (plan gratuito), con la configuración en `render.yaml`.
+- **Control de versiones:** **Git** y GitHub (repositorio privado).
+- **Tamaño:** unas 8.800 líneas de código propio y 37 modelos 3D generados con IA.
+
+### Sobre Git
+
+El enunciado recomienda usar Git desde el principio porque el agente «la pot liar parda». Aquí **Git llegó tarde**:
+durante los primeros días el agente hacía **copias de seguridad** (`.bak`, más de 60) antes de cada cambio grande,
+y el repositorio se creó al preparar la publicación (4 commits). ✍️ *Lección aprendida: pedirle al agente desde el
+primer mensaje que trabaje con Git y haga un commit por cada cambio aprobado.*
+
+---
+
+## 8. Cómo ejecutarlo
+
+```powershell
+cd gravedad-cero
+npm install
+npm start
+```
+
+Abrir `http://localhost:8090`. Para jugar varios desde el mismo ordenador, abrir varias pestañas. Desde otros
+ordenadores de la misma red, usar la IP del equipo que hace de servidor.
+
+---
+
+## 9. Conclusiones ✍️
+
+*Para la exposición, con tus palabras:*
+- Qué ha hecho bien el agente y en qué se ha equivocado.
+- Cuánto tiempo crees que habrías tardado sin IA.
+- Qué harías diferente la próxima vez (por ejemplo, Git desde el primer día y un MVP más pequeño antes de añadir mapas).
