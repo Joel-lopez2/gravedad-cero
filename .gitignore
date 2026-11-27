@@ -1,6 +1,6 @@
 node_modules/
 *.bak
-capturas/
+/capturas/
 modal_assets/__pycache__/
 .claude/
 .impeccable/
