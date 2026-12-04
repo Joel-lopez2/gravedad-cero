@@ -167,6 +167,9 @@ primer mensaje que trabaje con Git y haga un commit por cada cambio aprobado.*
 
 **Online:** https://gravedad-cero.vercel.app (publicado con Vercel; cada cambio que se sube a GitHub se publica solo).
 Para jugar con alguien: uno crea una sala privada y pasa el enlace `https://gravedad-cero.vercel.app/?sala=CODIGO`.
+El progreso de cada piloto se guarda en **Supabase** (proyecto en Frankfurt). Comprobado: tras una partida online, la
+cuenta en la nube tenía 450 de experiencia y 1 partida; los intentos de trampa (subir 99.999 o bajar la experiencia) y
+la lectura directa de la tabla con la clave pública se rechazan.
 
 **En local:**
 
