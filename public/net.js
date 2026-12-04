@@ -4,7 +4,9 @@
 // (su servidor público gratuito solo sirve para que los navegadores se encuentren; la partida va directa entre ellos).
 // openSocket() devuelve un objeto con la forma de un WebSocket (onopen, onmessage, onclose, onerror, send, close),
 // así el resto del juego no cambia.
+import { ICE_SERVERS } from './config.js';
 const PREFIX = 'gravedadcero-v1-';
+const PEER_OPTS = { debug: 0, config: { iceServers: ICE_SERVERS } };
 const roomPeerId = code => `${PREFIX}sala-${code}`;
 const publicPeerId = mode => `${PREFIX}pub-${mode}`;
 let hostPeer = null, joinPeer = null, hostMod = null;
@@ -36,7 +38,7 @@ function hostSideConn(sendFn, closeFn) {
 function newPeer(id) {
   return new Promise((ok, ko) => {
     if (!window.Peer) { ko({ type: 'no-peerjs' }); return; }
-    const p = id ? new window.Peer(id, { debug: 0 }) : new window.Peer({ debug: 0 });
+    const p = id ? new window.Peer(id, PEER_OPTS) : new window.Peer(PEER_OPTS);
     const fail = e => { p.off('open', done); try { p.destroy(); } catch { /* ya cerrado */ } ko(e); };
     const done = () => { p.off('error', fail); ok(p); };
     p.once('open', done); p.once('error', fail);
@@ -74,7 +76,7 @@ async function joinHost(id, sock) {
   await new Promise((ok, ko) => {
     const conn = joinPeer.connect(id, { reliable: true, serialization: 'raw' });
     const end = e => { clearTimeout(t); joinPeer.off('error', onErr); if (e) ko(e); };
-    const t = setTimeout(() => { end({ type: 'timeout' }); try { conn.close(); } catch { /* nada */ } }, 10000);
+    const t = setTimeout(() => { end({ type: 'timeout' }); try { conn.close(); } catch { /* nada */ } }, 15000);
     const onErr = e => { if (e.type === 'peer-unavailable') end(e); };
     joinPeer.on('error', onErr);
     conn.on('open', () => {
@@ -93,7 +95,7 @@ function errorText(e, kind) {
   switch (e && e.type) {
     case 'unavailable-id': return `El código ${code} ya lo está usando otra sala. Elige otro o genera uno al azar.`;
     case 'peer-unavailable': return `No hay ninguna sala con el código ${code}. Revisa el código o crea una sala.`;
-    case 'timeout': return 'La sala no responde. Puede que el anfitrión haya salido o que tu red bloquee las conexiones entre jugadores.';
+    case 'timeout': return 'No se pudo conectar con la sala: la sala existe, pero vuestras redes no dejan conectar directamente (pasa en redes de colegio, empresa o datos móviles). Prueba otra red o que cree la sala otro jugador.';
     case 'browser-incompatible': return 'Este navegador no permite partidas en red (WebRTC). Prueba con Chrome, Edge o Firefox actualizados.';
     case 'no-peerjs': return 'No se ha podido cargar el sistema de partidas en red. Recarga la página.';
     case 'invalid-id': return 'Ese código de sala no es válido. Usa solo letras y números.';
