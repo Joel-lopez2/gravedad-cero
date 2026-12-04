@@ -13,5 +13,9 @@ export const SUPABASE = {
 export const ICE_SERVERS = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
-  // TURN (p. ej. Metered, plan gratis): { urls: 'turn:…', username: '…', credential: '…' }
+  // TURN de Metered (plan gratis de 500 MB al mes; si se acaba, el TURN deja de funcionar hasta el mes siguiente, sin cobros).
+  // Estas credenciales quedan visibles en la web: es lo normal con TURN sin servidor propio; si alguien abusa, se cambian en Metered.
+  { urls: 'stun:stun.relay.metered.ca:80' },
+  { urls: ['turn:global.relay.metered.ca:80', 'turn:global.relay.metered.ca:80?transport=tcp', 'turn:global.relay.metered.ca:443', 'turns:global.relay.metered.ca:443?transport=tcp'],
+    username: '3e246fb3f1df8174ad710e12', credential: 'IykKrknGoARsT5Sj' },
 ];
