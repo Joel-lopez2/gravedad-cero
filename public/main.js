@@ -3806,7 +3806,8 @@ let pilotCode = localGet(ACCOUNT_KEY) || '', codeShown = false, accountNote = ''
 const cloudOn = () => !!(SUPABASE.url && SUPABASE.anonKey);
 async function rpc(fn, args = {}) {
   const r = await fetch(`${SUPABASE.url.replace(/\/$/, '')}/rest/v1/rpc/${fn}`, { method: 'POST',
-    headers: { apikey: SUPABASE.anonKey, Authorization: `Bearer ${SUPABASE.anonKey}`, 'Content-Type': 'application/json' }, body: JSON.stringify(args) });
+    // las claves nuevas (sb_publishable_…) van solo en apikey; las antiguas (JWT) también como Authorization
+    headers: { apikey: SUPABASE.anonKey, ...(SUPABASE.anonKey.startsWith('eyJ') ? { Authorization: `Bearer ${SUPABASE.anonKey}` } : {}), 'Content-Type': 'application/json' }, body: JSON.stringify(args) });
   if (!r.ok) { const e = new Error('No se pudo abrir tu progreso ahora mismo. Prueba en un momento.'); e.status = r.status; throw e; }
   return r.json();
 }
