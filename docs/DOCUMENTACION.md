@@ -165,6 +165,11 @@ primer mensaje que trabaje con Git y haga un commit por cada cambio aprobado.*
 
 ## 8. Cómo ejecutarlo
 
+**Online:** https://gravedad-cero.vercel.app (publicado con Vercel; cada cambio que se sube a GitHub se publica solo).
+Para jugar con alguien: uno crea una sala privada y pasa el enlace `https://gravedad-cero.vercel.app/?sala=CODIGO`.
+
+**En local:**
+
 ```powershell
 cd gravedad-cero
 npm install
