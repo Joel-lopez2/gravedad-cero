@@ -224,8 +224,10 @@ Tras preparar la documentación se siguió jugando y puliendo. Estos fueron los 
 - **Si el anfitrión sale, la sala se cierra** para todos (no hay migración de anfitrión).
 - **El anfitrión debe tener la pestaña del juego delante**: si la minimiza, el navegador frena sus temporizadores y la
   partida va a tirones para todos.
-- **Redes que bloquean WebRTC**: algunas redes de colegio o empresa no dejan conectar navegadores entre sí. PeerJS usa
-  servidores STUN públicos; para esas redes haría falta además un servidor TURN.
+- **Redes que bloquean la conexión directa** (colegio, empresa, datos móviles): al probarlo con otro ordenador salía «La
+  sala no responde». Se añadió un servidor **TURN de Metered** (plan gratis de 500 MB al mes, sin tarjeta) que reenvía la
+  partida cuando el camino directo está cortado. Comprobado forzando una conexión solo por TURN desde la web publicada.
+  Si se acaban los 500 MB del mes, el TURN deja de funcionar hasta el mes siguiente (no cobra nada).
 - **Trampas**: la experiencia la calcula el anfitrión y la guarda cada jugador. Supabase solo acepta que la experiencia
   suba hasta 6000 por guardado y nunca baje, pero alguien con conocimientos podría trucar algo. Con el servidor propio
   era más seguro; es el precio de no tener servidor.
