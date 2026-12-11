@@ -755,7 +755,7 @@ button.play:disabled { clip-path: polygon(16px 0, calc(100% - 16px) 0, 100% 50%,
 #roomBox #mapCard { margin: 0 0 14px; }
 
 /* ---- móvil: la carga y el menú en una sola columna que se desplaza; nada se monta encima de nada ---- */
-@media (max-width: 760px) {
+@media (max-width: 760px), (max-height: 480px) and (max-width: 960px) {
   .zg.big { font-size: 10.5vw; }
   .ld-sub { font-size: 14px; padding: 0 8px; }
   .ld-step, .ld-tip { font-size: 13px; }
@@ -976,3 +976,45 @@ body.touch #radarBox { transform: scale(.72); transform-origin: left top; }
 .wRow .empty { opacity: .4; }
 .wSlots { min-width: 236px; }
 body.touch .wRow button { pointer-events: auto; height: 48px; }
+
+/* ---------- entrenamiento ---------- */
+#trainBtn { width: 100%; margin-top: 12px; display: grid; gap: 2px; text-align: left; padding: 11px 14px; border-radius: 4px; cursor: pointer;
+  background: rgba(4, 8, 20, .7); border: 1px solid rgba(159, 179, 214, .35); color: var(--text); box-shadow: none; }
+#trainBtn b { font: 400 15px var(--display); }
+#trainBtn small { font: 500 13px var(--body); color: var(--muted); }
+#trainBtn:hover { border-color: var(--ion); }
+#trainBtn.first { background: var(--ion); border-color: transparent; color: #04121f; }
+#trainBtn.first small { color: #0b2b3d; }
+#trainBtn[hidden] { display: none; }
+#tut { left: 50%; top: 12px; transform: translateX(-50%); width: min(460px, 52vw); padding: 12px 20px 14px; display: grid; grid-template-columns: 1fr auto; gap: 3px 14px; align-items: baseline; }
+#tut[hidden], #tutMark[hidden] { display: none; }
+#tutTitle { grid-row: 1; grid-column: 1; margin: 0; font: 400 19px/1.2 var(--hud); color: #fff; }
+#tutNum { grid-row: 1; grid-column: 2; font: 500 13px var(--hudtext); color: #a9cde6; }
+#tutText { grid-column: 1 / -1; margin: 2px 0 8px; font: 500 15px/1.6 var(--hudtext); color: #eaf6ff; }
+#tutText kbd { font: 400 13px var(--hud); padding: 2px 8px; background: rgba(111, 243, 255, .16); border: 1px solid var(--line); border-radius: 3px; color: #fff; }
+#tutText .c-hp { color: #7be08a; } #tutText .c-sh { color: #7dbbff; } #tutText .c-dm { color: #ffe066; }
+#tut .tutBar { align-self: center; height: 6px; background: rgba(255, 255, 255, .14); overflow: hidden; }
+#tutFill { display: block; height: 100%; background: #6ff3ff; transform-origin: left; transform: scaleX(0); transition: transform .15s; }
+#tut.ok #tutFill { background: #7be08a; } #tut.ok #tutTitle { color: #7be08a; }
+#tutSkip { all: unset; font: 500 12px var(--hudtext); color: #a9cde6; }
+body.touch #tutSkip { pointer-events: auto; padding: 10px 14px; margin: -8px -14px -10px 0; }
+#hud.training #matchInfo { display: none; }
+#tutMark { position: absolute; left: 0; top: 0; }
+#tutMark i { position: absolute; left: -15px; top: -15px; width: 26px; height: 26px; border: 2px solid #6ff3ff; transform: rotate(45deg); box-shadow: 0 0 10px rgba(111, 243, 255, .5); }
+#tutMark.off i { border-color: #6ff3ff #6ff3ff transparent transparent; transform: rotate(calc(var(--a) - 45deg)); }
+#tutMark b { position: absolute; left: 24px; top: -10px; font: 400 14px var(--hud); color: #fff; text-shadow: 0 1px 4px #000; white-space: nowrap; }
+/* móvil tumbado: las armas arriba, junto al engranaje, para que no queden debajo de los botones */
+@media (max-height: 480px) {
+  body.touch #weapon { top: 8px; right: 72px; transform: scale(.7); padding: 8px 14px; }
+  body.touch #weapon .abil { display: none; }
+  body.touch #tut { left: 158px; right: 268px; width: auto; transform: none; top: 8px; padding: 8px 14px 10px; }
+}
+@media (max-width: 600px) {   /* móvil de pie */
+  body.touch #weapon { top: 66px; transform: scale(.7); padding: 8px 14px; }
+  body.touch #weapon .abil { display: none; }
+  body.touch #vitals { top: 178px; }
+  body.touch #tut { left: 10px; right: 10px; width: auto; transform: none; top: 232px; }
+}
+body.touch #tutTitle { font-size: 16px; } body.touch #tutText { font-size: 13px; line-height: 1.35; margin-bottom: 4px; }
+body.touch #tut { z-index: 13; }
+@media (prefers-reduced-motion: reduce) { #tutFill { transition: none; } }

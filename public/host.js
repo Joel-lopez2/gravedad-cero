@@ -5,7 +5,7 @@ import {
   TICK, PLAYER_R, MAX_HP, RESPAWN_MS, BLASTER, CHARGE, MOVE, SPECIES, COLORS, DEFAULT_SETTINGS, MAPS,
   HEAD, BODY, streakBuff, rotate, buildMap, buildDebris, DEBRIS, pushOut, segSphere, segAsteroids, add, sub, scale, dot, len, dist, norm, quatLookDir,
   MODES, KOTH, CTF, modeGoal, WEAPONS, ABILITIES, validLoadout, nearestSurface, FLOOR_Y, FLOOR_R, HAZ, GEYSER, geyserOn, devilPos, spinRing, throughRing,
-  XP, levelFromXp, UNLOCKS, colorLevel,
+  XP, levelFromXp, UNLOCKS, colorLevel, CAPS, DIFFICULTY,
 } from './shared.js';
 
 const MAX_ROOMS = 20, MSG_PER_SEC = 120, MSG_BURST = 240, CHATTY_PER_SEC = 4;
@@ -47,7 +47,7 @@ const now = () => Date.now();
 const MAX_MOVE_SPEED = 75;
 // experiencia ganada en la partida: se suma aquí y se avisa al jugador ("+100 Derribo")
 function giveXp(p, n, why) {
-  if (!p || p.bot || !n) return;
+  if (!p || p.bot || !n || p.noXp) return;
   p.mxp = (p.mxp || 0) + n;
   send(p.ws, { t: 'xpg', n, why });
 }
@@ -110,7 +110,7 @@ function roomInfo(room) {
   return {
     t: 'room', code: room.code, state: room.state, settings: room.settings, adminId: room.adminId, endsAt: room.endsAt,
     results: room.results, score: room.score, winnerTeam: room.winnerTeam,
-    public: !!room.public, startsIn: room.startsAt ? Math.max(0, room.startsAt - now()) : 0,
+    public: !!room.public, training: !!room.training, caps: (room.caps || []).map(c => (c.at ? [c.k] : [c.k, ...c.p.map(r2)])), startsIn: room.startsAt ? Math.max(0, room.startsAt - now()) : 0,
     players: [...room.players.values()].map(p => ({ id: p.id, name: p.name, weapon: p.curW || (p.loadout || {}).weapon || 'blaster', species: p.species, color: p.color, accessory: p.accessory || 'none', bot: p.bot, kills: p.kills, deaths: p.deaths, assists: p.assists || 0, team: p.team || null })),
   };
 }
@@ -152,7 +152,7 @@ function fillBots(room) {
 
 function spawn(room, p) {
   if (p.bot) { p.ai.wAt = 0; p.curW = p.loadout.weapon; } else if (!p.curW) p.curW = p.loadout.weapon;
-  p.lastW = null; p.stunUntil = 0; p.ammoBy = {}; p.reloadBy = {}; p.lastFireBy = {}; p.bubble = 0; p.bubbleUntil = 0;
+  p.dmgUntil = 0; p.lastW = null; p.stunUntil = 0; p.ammoBy = {}; p.reloadBy = {}; p.lastFireBy = {}; p.bubble = 0; p.bubbleUntil = 0;
   if (room.settings.mode === 'ctf' && p.team) {
     // cerca de su base, a un lado al azar, fuera de las rocas
     const b = room.map.bases[p.team];
@@ -191,6 +191,7 @@ function startMatch(room) {
   for (const p of room.players.values()) { p.kills = 0; p.deaths = 0; p.assists = 0; p.bestStreak = 0; p.mxp = 0; p.mheads = 0; p.zoneT = 0; }
   resetModeState(room);
   resetHazards(room);
+  resetCaps(room);
   balanceTeams(room);
   bcast(room, roomInfo(room));
   for (const p of room.players.values()) spawn(room, p);
@@ -228,6 +229,7 @@ function endMatch(room) {
 
 // experiencia y estadísticas de la partida: el anfitrión se las manda a cada jugador, y cada uno las guarda en su cuenta
 function awardMatch(room) {
+  if (room.training) return;
   const team = isTeamMode(room), top = room.results && room.results[0];
   for (const p of room.players.values()) {
     if (p.bot) continue;
@@ -245,7 +247,8 @@ function damage(room, target, amount, byId, weapon, head = false) {
   // potenciador de daño según la racha de quien dispara
   const shooter = room.players.get(byId);
   if (shooter && shooter !== target && !enemiesOf(room, shooter, target)) return;   // sin fuego amigo
-  if (shooter && shooter !== target) amount *= streakBuff(shooter.streak || 0).dmg;
+  if (shooter && shooter !== target) amount *= streakBuff(shooter.streak || 0).dmg * (now() < (shooter.dmgUntil || 0) ? CAPS.dmg.mult : 1);
+  if (shooter && shooter.bot && !target.bot) amount *= diffOf(room).dmg;   // dificultad: solo cambia lo que los bots hacen a las personas
   // la burbuja de la habilidad de escudo absorbe primero
   if (target.bubble > 0 && now() < target.bubbleUntil) { const b = Math.min(target.bubble, amount); target.bubble -= b; amount -= b; if (amount <= 0) { bcast(room, { t: 'hit', id: target.id, by: byId, hp: Math.round(target.hp), sh: Math.round(target.shield || 0), dmg: 0, head: 0, bub: 1 }); return; } }
   // el escudo de racha se gasta antes que la vida
@@ -304,6 +307,49 @@ function damage(room, target, amount, byId, weapon, head = false) {
   }
 }
 
+
+const diffOf = room => DIFFICULTY[room.settings.difficulty] || DIFFICULTY.normal;
+
+// ---------- cápsulas de vida, escudo y daño doble ----------
+function capPoint(room) {   // sitio libre, lejos de las rocas y de las otras cápsulas
+  const m = room.map; let p = [0, 20, 0];
+  for (let k = 0; k < 120; k++) {
+    p = scale(norm([Math.random() - 0.5, (Math.random() - 0.5) * 0.6, Math.random() - 0.5]), 14 + Math.random() * 50);
+    if (m.floorY !== undefined && p[1] < m.floorY + 6) p[1] = m.floorY + 6 + Math.random() * 14;
+    if (nearestSurface(m.asteroids, p).d > 3 && room.caps.every(c => c.at || dist(c.p, p) > 18)) return p;
+  }
+  return p;
+}
+function resetCaps(room) {
+  room.caps = [];
+  if (room.settings.caps && !room.training) for (const k of CAPS.list) room.caps.push({ k, p: capPoint(room), at: 0 });
+}
+function stepCaps(room) {
+  const t = now();
+  (room.caps || []).forEach((c, i) => {
+    const C = CAPS[c.k];
+    if (c.at) { if (t >= c.at) { c.p = capPoint(room); c.at = 0; bcast(room, { t: 'cap', i, k: c.k, p: c.p.map(r2) }); } return; }
+    for (const p of room.players.values()) {
+      if (!p.alive || dist(p.p, c.p) > CAPS.radius) continue;
+      if (c.k === 'hp') { if (p.hp >= MAX_HP) continue; p.hp = Math.min(MAX_HP, p.hp + C.amount); }   // con la vida llena se queda para otro
+      else if (c.k === 'shield') { if ((p.shield || 0) >= C.amount) continue; p.shield = C.amount; }
+      else p.dmgUntil = t + C.ms;
+      c.at = room.training ? Infinity : t + C.back;
+      bcast(room, { t: 'cap', i, k: c.k, by: p.id });
+      break;
+    }
+  });
+}
+// un bot herido va a por vida; y si hay otra cápsula muy cerca, la coge de paso
+function capGoal(room, b) {
+  let best = null, bd = 45;
+  for (const c of room.caps || []) {
+    if (c.at || (c.k === 'hp' ? b.hp > MAX_HP * 0.6 : c.k === 'shield' && (b.shield || 0) > 30)) continue;
+    const d = dist(c.p, b.p);
+    if (d < (c.k === 'hp' ? bd : Math.min(bd, 18))) { bd = d; best = c.p; }
+  }
+  return best;
+}
 
 // ---------- rasgos propios de cada mapa ----------
 // Luna: meteoritos y lanzaderas · Marte: tormenta, géiseres y remolinos · Alienígena: portales y setas que rebotan
@@ -717,7 +763,7 @@ function lineOfSight(room, a, b) { return !segAsteroids(room.map.asteroids, a, b
 
 function stepBot(room, b, dt) {
   const ai = b.ai, t = now();
-  if (!b.alive) return;
+  if (!b.alive || ai.dummy) return;   // la diana del entrenamiento no hace nada
   if ((b.stunUntil || 0) > t) {   // paralizado por un relámpago: flota sin control
     b.thrust = 0; b.grab = 0; b.v = scale(b.v, Math.max(0, 1 - 1.5 * dt)); b.p = add(b.p, scale(b.v, dt));
     b.p = pushOut(room.map.asteroids, b.p, PLAYER_R).p;
@@ -738,7 +784,7 @@ function stepBot(room, b, dt) {
       const score = d + hunters * 22 + (o.id === ai.target ? -12 : 0) + Math.random() * 14;
       if (score < bestScore) { bestScore = score; best = o; }
     }
-    if (best && best.id !== ai.target) { ai.target = best.id; ai.react = 0.5 + Math.random() * 0.5; }
+    if (best && best.id !== ai.target) { ai.target = best.id; ai.react = (0.5 + Math.random() * 0.5) * diffOf(room).react; }
     else if (!best && (!target || !target.alive)) ai.target = null;
     if (!ai.wander || dist(ai.wander, b.p) < 8 || Math.random() < 0.1) {
       const s = room.map.spawns[Math.floor(Math.random() * room.map.spawns.length)];
@@ -780,7 +826,7 @@ function stepBot(room, b, dt) {
   }
 
   // objetivo del modo (zona, bandera, base): si lo hay, el bot se mueve hacia él aunque pelee por el camino
-  const goal = botGoal(room, b);
+  const goal = botGoal(room, b) || capGoal(room, b);
   // movimiento: mantener distancia y orbitar al objetivo; si no, vagar
   let want;
   if (ai.mode === 'grab') want = null;
@@ -831,14 +877,14 @@ function stepBot(room, b, dt) {
     const w = botWeapon(room, b, d, t);   // arma según la distancia, y variando
     const lead = add(target.p, scale(target.v || [0, 0, 0], d / WEAPONS[w].speed * 0.7));
     // fallan bastante, y más de lejos; agarrados a una roca apuntan algo mejor
-    const err = (0.1 + (1 - ai.skill) * 0.3 + d * 0.003) * (b.grab ? 0.7 : 1);
+    const err = (0.1 + (1 - ai.skill) * 0.3 + d * 0.003) * (b.grab ? 0.7 : 1) * diffOf(room).err;
     const dir = norm(add(norm(sub(lead, b.p)), [(Math.random() - 0.5) * err, (Math.random() - 0.5) * err, (Math.random() - 0.5) * err]));
     const muzzle = add(b.p, scale(dir, 1.2));
     if (ai.burst > 0 || (ai.cool <= 0 && Math.random() < dt * 1.2)) {
       if (ai.burst <= 0) ai.burst = 3 + Math.floor(Math.random() * 5);
       if (fire(room, b, 'b', muzzle, dir, w)) {
         ai.burst--; b.v = sub(b.v, scale(dir, WEAPONS[w].recoil));
-        if (ai.burst <= 0) ai.cool = 0.9 + Math.random() * 1.1;   // pausa entre ráfagas
+        if (ai.burst <= 0) ai.cool = (0.9 + Math.random() * 1.1) * diffOf(room).cool;   // pausa entre ráfagas
       }
     }
     if (d < 26 && t >= b.specialAt && Math.random() < dt * 0.35) {
@@ -893,7 +939,10 @@ export function hostConnection(ws) {
   ws.on('error', () => {});   // un paquete roto de un jugador no debe tumbar la partida
   let tokens = MSG_BURST, lastT = now(), chatty = 0, chattyT = 0;
   function join(m) {
-    if (MODES[m.public]) room = findPublicRoom(m.public);   // partida pública del modo elegido
+    if (m.training) {   // entrenamiento: una sala solo para ti, sin bots ni experiencia
+      room = newRoom('ENTRENO'); room.training = true; rooms.set(room.code, room);
+      Object.assign(room.settings, { bots: false, maxPlayers: 4, killTarget: 50, minutes: 20, caps: false });
+    } else if (MODES[m.public]) room = findPublicRoom(m.public);   // partida pública del modo elegido
     else if (m.create) {   // sala privada nueva: con el código que haya escrito quien la crea, o uno al azar que no use nadie
       let code = String(m.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
       if (code && code.length < 3) { send(ws, { t: 'error', msg: 'El código de la sala tiene que tener entre 3 y 6 letras o números.' }); return; }
@@ -924,6 +973,7 @@ export function hostConnection(ws) {
     room.players.set(me.id, me);
     if (!room.adminId && !room.public) room.adminId = me.id;
     send(ws, { t: 'welcome', id: me.id });
+    if (room.training) { me.noXp = true; startMatch(room); return; }
     schedulePublicStart(room);
     if (room.state === 'playing') { spawn(room, me); fillBots(room); }
     bcast(room, roomInfo(room));
@@ -950,6 +1000,8 @@ export function hostConnection(ws) {
         const s = m.settings || {};
         const S = room.settings;
         if (typeof s.bots === 'boolean') S.bots = s.bots;
+        if (typeof s.caps === 'boolean') S.caps = s.caps;
+        if (Object.hasOwn(DIFFICULTY, s.difficulty)) S.difficulty = s.difficulty;
         if (Number.isFinite(s.maxPlayers)) S.maxPlayers = Math.max(2, Math.min(12, Math.round(s.maxPlayers)));
         if (Number.isFinite(s.killTarget)) S.killTarget = Math.max(5, Math.min(50, Math.round(s.killTarget)));
         if (Number.isFinite(s.minutes)) S.minutes = Math.max(2, Math.min(20, Math.round(s.minutes)));
@@ -993,6 +1045,15 @@ export function hostConnection(ws) {
       case 'fire': if ((me.stunUntil || 0) <= now()) fire(room, me, m.k === 'c' ? 'c' : 'b', m.o, m.d, WEAPONS[m.w] ? m.w : 'blaster'); break;
       case 'ability': if ((me.stunUntil || 0) <= now()) useShield(room, me); break;
       case 'wpn': if (me.alive && WEAPONS[m.w]) holdWeapon(room, me, m.w); break;   // ha cambiado de arma
+      case 'dummy': case 'trainCap': {   // entrenamiento: poner la diana o una cápsula
+        if (!room.training || !Array.isArray(m.p) || m.p.length !== 3 || !m.p.every(Number.isFinite)) break;
+        if (m.t === 'trainCap') { room.caps = [{ k: 'shield', p: m.p, at: 0 }]; me.shield = 0; bcast(room, { t: 'cap', i: 0, k: 'shield', p: m.p }); break; }
+        for (const p of [...room.players.values()]) if (p.bot) { room.players.delete(p.id); bcast(room, { t: 'left', id: p.id }); }
+        const b = makePlayer({ id: nextId++, bot: true, name: 'Diana', species: 'droide', color: '#FF5C7A', accessory: 'none', ai: { dummy: true }, alive: true, p: m.p, q: quatLookDir(norm(sub(me.p, m.p))) });
+        room.players.set(b.id, b);
+        bcast(room, roomInfo(room)); bcast(room, { t: 'spawn', id: b.id, p: b.p, q: b.q, w: 'blaster' });
+        break;
+      }
       case 'reload': {   // recarga manual: el servidor también llena el cargador (tras su tiempo)
         const w = WEAPONS[m.w] ? m.w : null;
         if (w && me.alive && now() >= (me.reloadBy[w] || 0)) { me.ammoBy[w] = WEAPONS[w].ammo; me.reloadBy[w] = now() + WEAPONS[w].reload * 1000 * 0.9; }
@@ -1023,11 +1084,12 @@ export function startHostLoop() {
   for (const room of rooms.values()) {
     if (room.state !== 'playing') continue;
     for (const p of room.players.values()) {
-      if (!p.alive && p.respawnAt && t >= p.respawnAt) { p.respawnAt = 0; spawn(room, p); }
+      if (!p.alive && p.respawnAt && !(p.ai && p.ai.dummy) && t >= p.respawnAt) { p.respawnAt = 0; spawn(room, p); }
       if (p.bot) stepBot(room, p, TICK);
     }
     stepShots(room, TICK);
     stepDebris(room, TICK);
+    if (room.state === 'playing') stepCaps(room);
     if (room.state === 'playing') stepMode(room, TICK);
     if (room.state === 'playing') stepHazards(room, TICK);
     if (room.state === 'playing' && t >= room.endsAt) endMatch(room);

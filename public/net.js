@@ -108,7 +108,9 @@ export function openSocket(kind) {
   const sock = new Sock();
   (async () => {
     try {
-      if (kind.public) {
+      if (kind.training) {   // entrenamiento: sala propia, sin conexión con nadie
+        hostMod = hostMod || await import('./host.js'); hostMod.startHostLoop(); playLocally(sock);
+      } else if (kind.public) {
         const id = publicPeerId(kind.public);
         try { await joinHost(id, sock); }
         catch (e) {

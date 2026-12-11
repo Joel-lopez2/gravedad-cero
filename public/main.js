@@ -2,10 +2,11 @@ import * as K from 'kit';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
   PLAYER_R, MAX_HP, RESPAWN_MS, BLASTER, CHARGE, MOVE, WEAPONS, ABILITIES, validLoadout, UNLOCKS, colorLevel, levelFromXp, xpForLevel, SPECIES, SPECIES_NAMES, COLORS, MAPS, MODES, TEAMS, modeGoal,
-  buildMap, buildDebris, FLOOR_Y, FLOOR_R, HAZ, GEYSER, geyserOn, devilPos, spinRing, throughRing, pushOut, nearestSurface, segSphere, segAsteroids, mulberry32, streakBuff, HEAD, BODY, AIM_MAGNET, XP,
+  buildMap, buildDebris, FLOOR_Y, FLOOR_R, HAZ, GEYSER, geyserOn, devilPos, spinRing, throughRing, pushOut, nearestSurface, segSphere, segAsteroids, mulberry32, streakBuff, HEAD, BODY, AIM_MAGNET, XP, CAPS, DIFFICULTY,
 } from './shared.js';
 import * as S from './sfx.js';
 import { openSocket, closeNet } from './net.js';
@@ -241,8 +242,29 @@ function placeRock(name, a, rnd) {
 }
 async function loadPropModels(gltf, tick) {
   const one = (name, prep) => gltf.loadAsync(`assets/models/${name}.glb`).then(g => { PROPS[name] = prep(g.scene); }).catch(() => null).then(tick);
-  await Promise.all([...ROCK_PROPS.map(n => one(n, prepModel)), ...BOX_PROPS.map(n => one(n, prepBox))]);
+  for (const n of ROCK_PROPS) await one(n, prepModel);
+  for (const n of BOX_PROPS) await one(n, prepBox);
 }
+// modelos comprimidos (meshopt): al cargarlos se pasan a números normales, que es como los prepara el juego
+function modelLoader() {
+  const g = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  return { loadAsync: async url => {
+    const r = await g.loadAsync(url);
+    r.scene.traverse(o => {
+      if (!o.isMesh) return;
+      for (const [k, a] of Object.entries(o.geometry.attributes)) {
+        if (a.array instanceof Float32Array && !a.isInterleavedBufferAttribute) continue;
+        const out = new Float32Array(a.count * a.itemSize);
+        for (let i = 0; i < a.count; i++) for (let c = 0; c < a.itemSize; c++) out[i * a.itemSize + c] = a.getComponent(i, c);
+        o.geometry.setAttribute(k, new THREE.BufferAttribute(out, a.itemSize));
+      }
+    });
+    return r;
+  } };
+}
+// Las piezas de los otros mapas no hacen falta para el menú: se cargan de fondo, o al entrar en uno de esos mapas
+let propsP = null;
+const mapProps = () => propsP || (propsP = loadPropModels(modelLoader(), nextFrame));
 
 
 // ---------- mapas de planeta (Luna, Marte, alienígena) y Anillo de gas: dibujo ----------
@@ -1080,9 +1102,9 @@ const modelsReady = loadModels();
 
 // ---------- modelos 3D generados en Modal (TRELLIS). Si no están, se queda la versión procedural ----------
 async function loadModels() {
-  const gltf = new GLTFLoader();
+  const gltf = modelLoader();
   let done = 0;
-  const TOTAL = 6 + ROCK_PROPS.length + BOX_PROPS.length;
+  const TOTAL = 6;
   const tick = v => { done++; loader.set(55 + Math.min(1, done / TOTAL) * 37, 'Cargando modelos 3D'); return v; };
   // cada modelo se prepara en su propio fotograma (en fila), para no congelar la pantalla de carga
   let turn = Promise.resolve();
@@ -1096,7 +1118,6 @@ async function loadModels() {
   const getProp = name => gltf.loadAsync(`assets/models/${name}.glb`).then(g => prepProp(g.scene)).catch(() => null).then(tick);
   const [granada] = await Promise.all(['granada'].map(getProp));   // bláster y jetpack ya van hechos en código con el traje
   grenadeModel = granada;
-  await loadPropModels(gltf, tick);   // piezas de mapa, rocas de cada planeta y armas (TRELLIS)
   // cabezas de cada especie y accesorios rígidos (TRELLIS); el cuerpo animado sigue hecho en código
   const heads = ['astro', 'piloto', 'gris', 'ciclope', 'pulpo', 'gelatina', 'insecto', 'reptil', 'droide', 'dron', 'mecha'];
   await Promise.all([...heads.map(sp => [sp, `cabeza_${sp}`]), ['hat', 'acc_chistera'], ['crown', 'acc_corona']].map(([k, file]) =>
@@ -1139,6 +1160,8 @@ function setMap(id) {
     // el objeto map se reutiliza: antes se quedaban datos del mapa anterior (aceleradores en Marte, géiseres en el alienígena...)
     for (const k of Object.keys(map)) if (!(k in nm)) delete map[k];
     Object.assign(map, nm, { asteroids: ROCKS });
+    if (id !== 'hielo') await Promise.race([mapProps(), new Promise(r => setTimeout(r, 12000))]);   // sus piezas, si aún no han llegado
+    if (currentMapId !== id) return;   // mientras tanto se ha elegido otro
     DEBRIS_LIST.length = 0; DEBRIS_LIST.push(...buildDebris(map));
     buildField();
     applyBackdrop();
@@ -1945,22 +1968,22 @@ let leaving = false;
 // conexión con la sala por PeerJS (net.js): quien crea la sala hace de servidor en su navegador
 function connect() {
   const clean = v => v.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
-  const kind = playKind === 'public' ? { public: publicMode }
+  const kind = joinHow === 'training' ? { training: true } : playKind === 'public' ? { public: publicMode }
     : joinHow === 'create' ? { create: true, code: clean($('newCodeIn').value) || randomCode() }
     : { room: clean($('roomIn').value) };
   if (kind.create && kind.code.length < 3) { $('joinError').textContent = 'El código de la sala tiene que tener entre 3 y 6 letras o números.'; return; }
-  if (!kind.public && !kind.create && !kind.room) { $('joinError').textContent = 'Escribe el código de la sala.'; return; }
-  $('joinError').textContent = kind.public ? 'Buscando partida…' : kind.create ? 'Abriendo la sala…' : 'Conectando con la sala…';
+  if (!kind.training && !kind.public && !kind.create && !kind.room) { $('joinError').textContent = 'Escribe el código de la sala.'; return; }
+  $('joinError').textContent = kind.training ? '' : kind.public ? 'Buscando partida…' : kind.create ? 'Abriendo la sala…' : 'Conectando con la sala…';
   ws = openSocket(kind);
   ws.onopen = async () => {
     $('joinError').textContent = '';
     await Promise.race([accountReady, new Promise(r => setTimeout(r, 4000))]);
     if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'join', level: playerLevel(), loadout: me.loadout, name: publicName(),
-      ...(kind.public ? { public: kind.public } : kind.create ? { create: true, code: kind.code } : { room: kind.room, mustExist: true }),
+      ...(kind.training ? { training: true } : kind.public ? { public: kind.public } : kind.create ? { create: true, code: kind.code } : { room: kind.room, mustExist: true }),
       species: me.species, color: me.color, accessory: me.accessory }));
   };
   ws.onmessage = e => onMsg(JSON.parse(e.data));
-  ws.onclose = () => { if (leaving) { leaving = false; return; } if (me.id) { $('joinError').textContent = 'Se ha cortado la conexión con la sala: puede que el anfitrión haya salido.'; } me.id = null; room = null; closeNet(); renderScreens(); };
+  ws.onclose = () => { endTut(); syncCaps([]); if (leaving) { leaving = false; return; } if (me.id) { $('joinError').textContent = 'Se ha cortado la conexión con la sala: puede que el anfitrión haya salido.'; } me.id = null; room = null; ws = null; closeNet(); renderScreens(); };
   ws.onerror = msg => { $('joinError').textContent = typeof msg === 'string' ? msg : 'No se pudo conectar con la sala.'; };
 }
 const sendMsg = o => ws && ws.readyState === 1 && ws.send(JSON.stringify(o));
@@ -1981,6 +2004,7 @@ function onMsg(m) {
     case 'boom': onBoom(m); break;
     case 'wpn': { const o = others.get(m.id); if (o) { o.info.weapon = m.w; setGunLook(o.av, m.w); } break; }
     case 'hole': onHole(m); break;
+    case 'cap': onCap(m); break;
     case 'mv': onMove(m); break;
     case 'zap': onZap(m); break;
     case 'hit': onHit(m); break;
@@ -2001,7 +2025,7 @@ function playerInfo(id) { return room && room.players.find(p => p.id === id); }
 function onRoom(m) {
   startsAtLocal = m.startsIn ? performance.now() + m.startsIn : 0;
   // sala privada: el enlace lleva su código (al recargar vuelves a ella) y queda en la casilla
-  if (!m.public && new URLSearchParams(location.search).get('sala') !== m.code) { history.replaceState(null, '', `?sala=${m.code}`); $('roomIn').value = m.code; }
+  if (!m.public && !m.training && new URLSearchParams(location.search).get('sala') !== m.code) { history.replaceState(null, '', `?sala=${m.code}`); $('roomIn').value = m.code; }
   const prev = room && room.state;
   // recién entrado como admin con un mapa elegido antes: se le pide al servidor (y se muestra ya, sin volver al otro)
   if (wantedMap && m.adminId === me.id && m.state === 'lobby' && m.settings.map !== wantedMap) {
@@ -2010,6 +2034,7 @@ function onRoom(m) {
   }
   if (m.adminId !== me.id || m.settings.map === wantedMap) wantedMap = null;
   room = m;
+  syncCaps(m.state === 'playing' ? m.caps : []);
   syncMap();
   if (m.state === 'lobby' || m.state === 'ended') modeState = m.score && MODES[m.settings.mode]?.team ? { s: [Math.floor(m.score.red), Math.floor(m.score.blue)] } : null;
   // avatares remotos: crear / actualizar
@@ -2058,7 +2083,7 @@ function syncMap() {
 function onSpawn(m) {
   if (m.id === me.id) {
     me.pos.set(...m.p); me.quat.set(...m.q); me.vel.set(0, 0, 0);
-    me.alive = true; me.hp = MAX_HP; me.fuel = 1; me.ammoBy = {}; me.reloadBy = {}; sendMsg({ t: 'wpn', w: me.curW }); me.ammo = WEAPONS[me.curW].ammo; me.reloadUntil = 0; setGunLook(me.avatar, me.curW); me.grab = null; me.killedBy = null; me.killerId = null; me.stunUntil = 0;
+    me.alive = true; me.dmgUntil = 0; me.hp = MAX_HP; me.fuel = 1; me.ammoBy = {}; me.reloadBy = {}; sendMsg({ t: 'wpn', w: me.curW }); me.ammo = WEAPONS[me.curW].ammo; me.reloadUntil = 0; setGunLook(me.avatar, me.curW); me.grab = null; me.killedBy = null; me.killerId = null; me.stunUntil = 0;
     camQuat.copy(me.quat); if (me.avatar) me.avatar.shieldUntil = performance.now() + 1500;
     if (me.avatar) me.avatar.root.visible = true;
     S.play('spawn');
@@ -2128,6 +2153,50 @@ const ALIEN_BOLT = {
     g.userData.tails = [0, 1, 2].map(i => { const a = i * 2.09, m = at3(boltGlowGeo, glowMat(i ? '#b58cff' : '#7df9ff', 0.6), 0.3, 0.3, 0.7, Math.cos(a) * 0.12, Math.sin(a) * 0.12, 0.6); g.add(m); return m; }); return g; },
   prism: color => { const g = new THREE.Group(); g.add(glowSprite('#57e6ff', 0.9), at3(octGeo, boltCoreMat, 0.07, 0.07, 0.6), at3(octGeo, glowMat('#b58cff', 0.5), 0.17, 0.17, 0.85), at3(trailGeo, glowMat(color, 0.25), 1, 1, 1)); return g; },
 };
+// ---------- cápsulas que flotan por el mapa (el anfitrión dice dónde están y quién las coge) ----------
+const capVis = [];
+const capIcon = (() => {
+  const sh = pts => { const s = new THREE.Shape(); pts.forEach(([x, y], i) => (i ? s.lineTo(x, y) : s.moveTo(x, y))); s.closePath(); const g = new THREE.ExtrudeGeometry(s, { depth: 0.16, bevelEnabled: false }); g.center(); return g; };
+  return { hp: sh([[-.18, .55], [.18, .55], [.18, .18], [.55, .18], [.55, -.18], [.18, -.18], [.18, -.55], [-.18, -.55], [-.18, -.18], [-.55, -.18], [-.55, .18], [-.18, .18]]),
+    shield: sh([[0, .6], [.5, .42], [.46, -.08], [.28, -.4], [0, -.62], [-.28, -.4], [-.46, -.08], [-.5, .42]]),
+    dmg: sh([[.12, .65], [-.38, -.1], [-.04, -.1], [-.14, -.65], [.38, .14], [.04, .14]]) };
+})();
+function makeCap(k) {
+  const g = new THREE.Group(), col = CAPS[k].color;
+  const icon = new THREE.Mesh(capIcon[k], new THREE.MeshBasicMaterial({ color: new THREE.Color(col).lerp(new THREE.Color('#ffffff'), 0.35), toneMapped: false }));
+  g.add(glowSprite(col, 3.4), at3(unitSph, glowMat(col, 0.16), 1.05, 1.05, 1.05), at3(holeRing, glowMat(col, 0.8), 1.08, 1.08, 1.08), icon);
+  g.userData.icon = icon; g.userData.ring = g.children[2];
+  return g;
+}
+function setCap(i, k, p) {
+  const key = p ? `${k}:${p}` : k, c = capVis[i];
+  if (c && c.key === key) return;
+  if (c && c.mesh) { game.scene.remove(c.mesh); c.mesh.userData.icon.material.dispose(); }
+  const mesh = p ? makeCap(k) : null;
+  if (mesh) { mesh.position.set(...p); game.scene.add(mesh); }
+  capVis[i] = { key, k, mesh };
+}
+function syncCaps(list = []) {
+  for (let i = 0; i < Math.max(list.length, capVis.length); i++) { const [k, ...p] = list[i] || ['']; setCap(i, k, p.length ? p : null); }
+}
+function onCap(m) {
+  const c = capVis[m.i], at = c && c.mesh ? c.mesh.position.clone() : null;
+  setCap(m.i, m.k, m.p || null);
+  if (!m.by || !at) return;
+  burst(at, { count: 14, speed: 6, size: 0.35, life: 0.4, gravity: 0, color: [CAPS[m.k].color, '#ffffff'], up: 0 });
+  if (m.by !== me.id) return;
+  if (m.k === 'dmg') me.dmgUntil = performance.now() + CAPS.dmg.ms;
+  S.play('streak');
+  showBanner({ hp: 'Vida recuperada', shield: 'Escudo', dmg: 'Daño doble' }[m.k], { hp: '+100 de vida', shield: `Absorbe ${CAPS.shield.amount} de daño`, dmg: `Durante ${CAPS.dmg.ms / 1000} segundos` }[m.k]);
+  if (tut) tut.cap = true;
+}
+game.update(() => {
+  for (const c of capVis) if (c && c.mesh) {
+    c.mesh.userData.icon.quaternion.copy(game.camera.quaternion);
+    c.mesh.userData.icon.scale.setScalar(1 + Math.sin(game.time * 3) * 0.06);
+    c.mesh.userData.ring.rotation.set(Math.PI / 2 + Math.sin(game.time) * 0.3, game.time * 0.9, 0);
+  }
+}, 43);
 // el agujero se abre donde choca: crece, gira y se traga la luz hasta explotar
 function onHole(m) {
   const s = shots.get(m.id); if (!s) return;
@@ -3316,6 +3385,95 @@ addEventListener('pointerdown', () => {
 }, { capture: true });
 let spread = 0, lastHud = performance.now(), lastAttacker = null, lastAttackerT = 0;
 
+// ============================================================ entrenamiento
+// Una sala propia sin bots: ocho pasos cortos que se superan haciéndolos. Se puede saltar cada paso con Intro.
+let tut = null;
+const tutKey = (...acts) => acts.map(a => `<kbd>${keyName(settings.binds[a][0])}</kbd>`).join(' ');
+const tutSay = (touch, keysText) => (touchMode ? touch : keysText);
+// sitio libre y a la vista, a una distancia: de frente si se puede
+function tutSpot(dist, from = me.pos, side = 0, up = 0) {
+  for (let k = 0; k < 60; k++) {
+    const d = new THREE.Vector3(side + (Math.random() - 0.5) * k * 0.06, up + (Math.random() - 0.5) * k * 0.05, -1).normalize().applyQuaternion(me.quat);
+    const p = from.clone().addScaledVector(d, dist);
+    if (p.length() < map.radius - 8 && nearestSurface(ROCKS, p.toArray()).d > 3 && !segAsteroids(ROCKS, from.toArray(), p.toArray())) return p;
+  }
+  return from.clone().multiplyScalar(0.5);
+}
+let tutRingGeo = null;
+function tutRing(p, look) {
+  tutRingGeo = tutRingGeo || new THREE.TorusGeometry(2.6, 0.16, 10, 48);
+  const r = new THREE.Mesh(tutRingGeo, glowMat('#6ff3ff', 0.9));
+  r.position.copy(p); r.lookAt(look); game.scene.add(r); return r;
+}
+const tutDummy = () => [...others.values()].find(x => x.info && x.info.name === 'Diana');
+const TUT = [
+  { title: 'Toma el control', text: () => 'Haz clic en la pantalla para mirar con el ratón.', skip: () => touchMode, done: () => controlling() },
+  { title: 'Muévete sin gravedad',
+    text: () => tutSay('Palanca izquierda para moverte, arrastra a la derecha para mirar. Atraviesa los 3 aros.', `${tutKey('forward', 'left', 'back', 'right')} para volar. ${tutKey('up')} sube y ${tutKey('down')} baja. Atraviesa los 3 aros.`),
+    start(t) { let from = me.pos.clone(); t.rings = [[12, 0, 0], [12, 0.35, 0.25], [12, -0.3, 0.3]].map(([d, s, u]) => { const p = tutSpot(d, from, s, u), r = tutRing(p, from); from = p; return r; }); t.n = 0; },
+    tick(t) { const r = t.rings[t.n]; if (r && me.pos.distanceTo(r.position) < 3.2) { r.visible = false; t.n++; S.play('hitmark'); burst(r.position, { count: 16, speed: 7, size: 0.35, life: 0.4, gravity: 0, color: ['#6ff3ff', '#ffffff'], up: 0 }); } t.rings.forEach((x, i) => { x.material = glowMat('#6ff3ff', i === t.n ? 0.9 : 0.25); }); return t.n / 3; },
+    mark: t => t.rings[t.n] && t.rings[t.n].position, end(t) { for (const r of t.rings) game.scene.remove(r); } },
+  { title: 'Acelera', text: () => tutSay('Mantén «Turbo» mientras te mueves. Gasta combustible y se recarga solo.', `Mantén ${tutKey('sprint')} mientras vuelas. Gasta combustible y se recarga solo.`),
+    tick(t, dt) { t.s = (t.s || 0) + (me.sprinting ? dt : 0); return t.s; } },
+  { title: 'Agárrate a una roca',
+    text: t => t.held ? tutSay('Pulsa «Subir» para salir impulsado.', `Pulsa ${tutKey('up')} para salir impulsado.`) : tutSay('Acércate a la roca marcada y pulsa «Agarrar».', `Acércate a la roca marcada y pulsa ${tutKey('grab')}. Agarrado apuntas mejor.`),
+    tick(t) { if (me.grab && !me.grab.target) t.held = true; return t.held && !me.grab ? 1 : t.held ? 0.5 : 0; },
+    mark: t => { if (t.held) return null; const n = nearestSurface(ROCKS, me.pos.toArray()); return n.point && new THREE.Vector3(...n.point); } },
+  { title: 'Derriba a la diana', text: () => tutSay('«Apuntar» acerca la vista. Mantén «Disparar» hasta derribarla.', 'Clic derecho para apuntar y clic izquierdo para disparar. A la cabeza hace el doble de daño.'),
+    start() { sendMsg({ t: 'dummy', p: tutSpot(18).toArray().map(r2) }); },
+    tick(t) { const o = tutDummy(); if (o && o.alive) { t.seen = true; return (1 - o.hp / MAX_HP) * 0.95; } return t.seen ? 1 : 0; },
+    mark: () => { const o = tutDummy(); return o && o.alive && o.av.root.position; } },
+  { title: 'Cambia de arma', text: () => tutSay('Toca «Arma» o elige una en la fila de abajo.', `Pulsa de ${tutKey('weapon1')} a ${tutKey('weapon7')} o gira la rueda. Llevas las siete.`),
+    start(t) { t.w = me.curW; }, done: t => me.curW !== t.w },
+  { title: 'Usa tu habilidad', text: () => tutSay('Toca «Carga».', `Pulsa ${tutKey('charge')}. Tarda unos segundos en volver a estar lista.`), done: () => me.specialReadyAt > performance.now() },
+  { title: 'Coge la cápsula', text: () => 'Pasa por encima. Las hay de <b class="c-hp">vida</b>, <b class="c-sh">escudo</b> y <b class="c-dm">daño doble</b>.',
+    start() { tut.cap = false; sendMsg({ t: 'trainCap', p: tutSpot(16).toArray().map(r2) }); }, done: () => tut.cap, mark: () => capVis[0] && capVis[0].mesh && capVis[0].mesh.position },
+];
+function tutStep(i) {
+  const old = TUT[tut.i]; if (old && old.end && tut.d) old.end(tut.d);
+  tut.i = i; tut.d = {}; tut.html = '';
+  const st = TUT[i];
+  if (!st) {   // terminado
+    localSet('gc-entrenado', '1'); $('tut').hidden = true; $('tutMark').hidden = true;
+    showBanner('¡Listo para jugar!', 'Vuelves al menú', true);
+    tut.out = setTimeout(() => { if (tut && room && room.training) { leaveMatch(); $('playHint').textContent = 'Entrenamiento completado. Ya puedes buscar partida.'; } }, 3000);
+    return;
+  }
+  if (st.skip && st.skip()) return tutStep(i + 1);
+  if (st.start) st.start(tut.d);
+  $('tutNum').textContent = `${i + 1} de ${TUT.length}`; $('tutTitle').textContent = st.title;
+  $('tutSkip').textContent = touchMode ? 'Saltar' : 'Intro: saltar paso';
+}
+function endTut() {
+  if (!tut) return;
+  const st = TUT[tut.i]; if (st && st.end && tut.d) st.end(tut.d);
+  clearTimeout(tut.out); tut = null; $('tut').hidden = true; $('tut').classList.remove('ok'); $('tutMark').hidden = true; $('hud').classList.remove('training');
+}
+const tutSkip = () => { if (tut && TUT[tut.i] && !tut.okAt) tutStep(tut.i + 1); };
+$('tutSkip').addEventListener('click', tutSkip);
+addEventListener('keydown', e => { if (e.code === 'Enter' && !e.repeat && tut && $('settingsModal').hidden) tutSkip(); });
+game.update(dt => {
+  if (!room || !room.training || room.state !== 'playing' || !me.alive || matchLoading || loader.visible) return;
+  if (!tut) { tut = { i: -1, d: null }; $('tut').hidden = false; $('hud').classList.add('training'); tutStep(0); }
+  const st = TUT[tut.i]; if (!st) return;
+  const html = st.text(tut.d); if (html !== tut.html) { tut.html = html; $('tutText').innerHTML = html; }
+  const k = tut.okAt ? 1 : Math.min(1, st.tick ? st.tick(tut.d, dt) : st.done(tut.d) ? 1 : 0);
+  $('tutFill').style.transform = `scaleX(${k})`;
+  if (k >= 1 && !tut.okAt) { tut.okAt = performance.now(); $('tut').classList.add('ok'); S.play('headshot'); }   // se ve un momento el «hecho»
+  if (tut.okAt && performance.now() - tut.okAt > 700) { tut.okAt = 0; $('tut').classList.remove('ok'); tutStep(tut.i + 1); return; }
+  // señal hacia el objetivo: sobre él si se ve, o en el borde de la pantalla
+  const p = !tut.okAt && st.mark && st.mark(tut.d), el = $('tutMark'); el.hidden = !p;
+  if (!p) return;
+  const v = p.clone().applyMatrix4(game.camera.matrixWorldInverse), behind = v.z > 0;
+  v.applyMatrix4(game.camera.projectionMatrix);
+  let x = behind ? -v.x : v.x, y = behind ? -v.y : v.y;
+  const off = behind || Math.abs(x) > 0.86 || Math.abs(y) > 0.7;
+  if (off) { const s = Math.max(Math.abs(x) / 0.86, Math.abs(y) / 0.7) || 1; x /= s; y /= s; }
+  el.style.transform = `translate(${(x * 0.5 + 0.5) * innerWidth}px, ${(0.5 - y * 0.5) * innerHeight}px)`;
+  el.classList.toggle('off', off); el.style.setProperty('--a', `${Math.atan2(x * innerWidth, y * innerHeight)}rad`);
+  el.lastElementChild.textContent = `${Math.round(p.distanceTo(me.pos))} m`;
+}, 44);
+
 // cartel grande en el centro (derribos, rachas, multiderribos)
 let bannerTimer = null;
 function showBanner(title, sub = '', big = false) {
@@ -3385,6 +3543,7 @@ function renderScreens() {
   if (!room || room.state === 'lobby') {
     show('lobby');
     const inRoom = !!room, btn = $('playBtn');
+    $('trainBtn').hidden = inRoom; $('trainBtn').classList.toggle('first', !localGet('gc-entrenado'));
     $('joinBox').hidden = inRoom; $('roomBox').hidden = !inRoom; $('nameIn').disabled = inRoom;
     if (!inRoom) {
       const pub = playKind === 'public';
@@ -3408,12 +3567,13 @@ function renderScreens() {
     const admin = room.adminId === me.id, s = room.settings;
     $('settingsBox').hidden = !admin; $('setMap').disabled = !admin;
     $('setMode').value = s.mode || 'ffa';
+    $('setDiff').value = s.difficulty || 'normal'; $('setDiff').disabled = !s.bots; $('setCaps').checked = s.caps !== false;
     $('setBots').checked = s.bots; $('setMax').value = s.maxPlayers; $('setKills').value = s.killTarget; $('setMin').value = s.minutes; $('setMap').value = s.map;
     $('maxOut').textContent = s.maxPlayers; $('killOut').textContent = s.killTarget; $('minOut').textContent = s.minutes + ' min';
     $('mapName').textContent = MAPS[s.map].name;
     $('mapImg').alt = `Vista del mapa ${MAPS[s.map].name} desde arriba`;
     $('settingsRead').textContent = admin ? '' :
-      `${MODES[s.mode || 'ffa'].name} · hasta ${s.maxPlayers} jugadores${s.bots ? ' (con bots)' : ' (sin bots)'} · ${modeGoal(s).text.toLowerCase()} · ${s.minutes} min`;
+      `${MODES[s.mode || 'ffa'].name} · hasta ${s.maxPlayers} jugadores${s.bots ? ` (bots en ${(DIFFICULTY[s.difficulty] || DIFFICULTY.normal).name.toLowerCase()})` : ' (sin bots)'} · ${modeGoal(s).text.toLowerCase()} · ${s.minutes} min`;
     if (room.public) { updatePublicCountdown(); return; }
     btn.disabled = !admin; btn.textContent = admin ? 'Empezar' : 'Esperando al admin';
     $('playHint').textContent = admin
@@ -3644,7 +3804,7 @@ const holo = (() => {
   const dotGeo = new THREE.SphereGeometry(0.035, 10, 8);
   const allyMat = new THREE.MeshBasicMaterial({ color: '#7be08a' });
   const rivalMat = new THREE.MeshBasicMaterial({ color: enemyColor() }), meMat = new THREE.MeshBasicMaterial({ color: '#ffb347' });
-  const dots = [];
+  const dots = [], capDots = [];
   const meDot = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.13, 10).rotateX(-Math.PI / 2), meMat); world.add(meDot);
   let frame = 0;
   return {
@@ -3664,6 +3824,12 @@ const holo = (() => {
         d.material = isEnemy(o) ? rivalMat : allyMat;   // compañeros de equipo en verde
       }
       for (; i < dots.length; i++) dots[i].visible = false;
+      for (let k = 0; k < 6; k++) {   // cápsulas disponibles, en pequeño y con su color
+        const c = capVis[k], on = !!(c && c.mesh);
+        if (!capDots[k]) { if (!on) continue; capDots[k] = new THREE.Mesh(dotGeo, new THREE.MeshBasicMaterial()); capDots[k].scale.setScalar(0.6); world.add(capDots[k]); }
+        capDots[k].visible = on;
+        if (on) { capDots[k].material.color.set(CAPS[c.k].color); capDots[k].position.copy(c.mesh.position).divideScalar(map.radius); }
+      }
       r.render(scene, cam);
     },
   };
@@ -3726,6 +3892,8 @@ function updateHUD(now) {
   const buff = streakBuff(me.streak || 0);
   $('buffChip').hidden = buff.dmg <= 1 || !me.alive;
   $('buffChip').textContent = `Racha ${me.streak} · daño +${Math.round((buff.dmg - 1) * 100)}%`;
+  const dd = me.alive ? Math.ceil(((me.dmgUntil || 0) - now) / 1000) : 0;   // cápsula de daño doble: manda sobre la racha
+  if (dd > 0) { $('buffChip').hidden = false; $('buffChip').textContent = `Daño doble · ${dd} s`; }
   if (!$('board').hidden) renderBoard();
 }
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -4255,9 +4423,11 @@ $('shelfGrid').addEventListener('keydown', e => {   // flechas para moverse por 
 const thumbs = new Map(), thumbQueue = [];
 let thumbsOn = false, pumping = false;
 const thumbCanvas = document.createElement('canvas'); thumbCanvas.width = thumbCanvas.height = 200;
-const THUMB_VER = 'v8', MAP_THUMB_VER_EARLY = 'v6';   // versiones de las fotos guardadas (las viejas se borran)
-try { for (const k of Object.keys(localStorage)) if (/^gc-(thumb|mapfoto)-/.test(k) && !k.startsWith(`gc-thumb-${THUMB_VER}-`) && !k.startsWith(`gc-mapfoto-${MAP_THUMB_VER_EARLY}-`)) localStorage.removeItem(k); } catch { /* sin almacenamiento */ }
+const THUMB_VER = 'v8';   // versión de las fotos guardadas (las viejas se borran)
+try { for (const k of Object.keys(localStorage)) if (/^gc-(thumb|mapfoto)-/.test(k) && !k.startsWith(`gc-thumb-${THUMB_VER}-`)) localStorage.removeItem(k); } catch { /* sin almacenamiento */ }
 try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(`gc-thumb-${THUMB_VER}-`)) thumbs.set(k.slice(`gc-thumb-${THUMB_VER}-`.length), localStorage.getItem(k)); } } catch { /* sin almacenamiento */ }
+// fotos que ya vienen con el juego: nadie tiene que esperar a que se hagan al entrar
+for (const [s, a] of [...SPECIES.map(s => [s, 'none']), ['astro', 'hat'], ['astro', 'crown'], ['astro', 'cape']]) thumbs.set(`${s}|${COLORS[0]}|${a}|${a === 'cape' ? 'b' : 'f'}`, `assets/fotos/${s}-${a}.webp`);
 function keepThumb(key, url) { if (!url) return; thumbs.set(key, url); localSet(`gc-thumb-${THUMB_VER}-${key}`, url); }
 function wantThumb(key) { if (!thumbs.has(key) && !thumbQueue.includes(key)) thumbQueue.push(key); pumpThumbs(); }
 function pumpThumbs() {
@@ -4384,8 +4554,9 @@ let joinHow = 'code';   // en privadas: 'create' (sala nueva) o 'code' (unirse a
 function join(how = 'code') {
   joinHow = how;
   $('joinError').textContent = '';
-  me.name = $('nameIn').value.trim();
+  me.name = $('nameIn').value.trim() || (how === 'training' ? 'Piloto' : '');
   if (!me.name) { $('joinError').textContent = 'Escribe tu nombre para entrar.'; $('nameIn').focus(); return; }
+  if (how === 'training') { S.init(); S.setMuted(!settings.sound); connect(); return; }
   if (playKind === 'private' && how === 'create' && $('newCodeIn').value.trim() && $('newCodeIn').value.trim().length < 3) { $('joinError').textContent = 'El código tiene que tener entre 3 y 6 letras o números.'; $('newCodeIn').focus(); return; }
   if (playKind === 'private' && how === 'code' && !$('roomIn').value.trim()) { $('joinError').textContent = 'Escribe el código que te ha pasado tu amigo.'; $('roomIn').focus(); return; }
   localSet('gc-nombre', me.name);
@@ -4393,6 +4564,7 @@ function join(how = 'code') {
   S.init(); S.setMuted(!settings.sound);
   connect();
 }
+$('trainBtn').addEventListener('click', () => { if (!room && !ws) join('training'); });
 $('pilotPanel').addEventListener('submit', e => { e.preventDefault(); if (!room) join(playKind === 'private' ? 'create' : 'code'); });
 $('roomIn').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); if (!room) join('code'); } });
 $('roomIn').addEventListener('input', () => { $('roomIn').value = $('roomIn').value.toUpperCase().replace(/[^A-Z0-9]/g, ''); });
@@ -4430,9 +4602,9 @@ function pushSettings(e) {
     }
     return;
   }
-  sendMsg({ t: 'settings', settings: { bots: $('setBots').checked, maxPlayers: +$('setMax').value, killTarget: +$('setKills').value, minutes: +$('setMin').value, map: $('setMap').value, mode: $('setMode').value } });
+  sendMsg({ t: 'settings', settings: { difficulty: $('setDiff').value, caps: $('setCaps').checked, bots: $('setBots').checked, maxPlayers: +$('setMax').value, killTarget: +$('setKills').value, minutes: +$('setMin').value, map: $('setMap').value, mode: $('setMode').value } });
 }
-for (const id of ['setBots', 'setMap', 'setMode']) $(id).addEventListener('change', pushSettings);
+for (const id of ['setBots', 'setMap', 'setMode', 'setDiff', 'setCaps']) $(id).addEventListener('change', pushSettings);
 for (const [id, out, suf] of [['setMax', 'maxOut', ''], ['setKills', 'killOut', ''], ['setMin', 'minOut', ' min']]) {
   $(id).addEventListener('input', () => { $(out).textContent = $(id).value + suf; });
   $(id).addEventListener('change', pushSettings);
@@ -4717,7 +4889,7 @@ $('leaveBtn').addEventListener('click', () => {
   resetLeave(); leaveMatch();
 });
 function leaveMatch() {
-  leaving = true; sceneHidden = false;
+  leaving = true; sceneHidden = false; endTut(); syncCaps([]);
   if (ws) ws.close();   // el anfitrión te quita de la sala; si eras tú el anfitrión, la sala se cierra
   closeNet();
   ws = null; me.id = null; room = null; me.alive = false; me.grab = null;
@@ -4774,7 +4946,6 @@ function captureMapPreview() {
     // miniatura para el selector de mapas: se guarda en el navegador y no hay que volver a generarla
     mapThumbCanvas.getContext('2d').drawImage(panoCanvas, 0, 0, 1200, 600, 0, 0, 480, 240);
     MAP_THUMBS[currentMapId] = mapThumbCanvas.toDataURL('image/jpeg', 0.8);
-    localSet(`gc-mapfoto-${MAP_THUMB_VER}-${currentMapId}`, MAP_THUMBS[currentMapId]);
     syncMapPicker();
   } catch { /* sin captura */ }
   cam.position.copy(pos); cam.quaternion.copy(q); cam.fov = fov; cam.aspect = aspect; cam.updateProjectionMatrix();
@@ -4783,10 +4954,9 @@ function captureMapPreview() {
 }
 
 // ---------- selector visual de mapas ----------
-const MAP_THUMB_VER = 'v7';   // subir al cambiar el aspecto de los mapas (se regeneran las fotos)
 const mapThumbCanvas = document.createElement('canvas'); mapThumbCanvas.width = 480; mapThumbCanvas.height = 240;
 const MAP_THUMBS = {};
-for (const id of Object.keys(MAPS)) { const v = localGet(`gc-mapfoto-${MAP_THUMB_VER}-${id}`); if (v) MAP_THUMBS[id] = v; }
+for (const id of Object.keys(MAPS)) MAP_THUMBS[id] = `assets/mapas/${id}.jpg`;   // vienen con el juego
 $('mapPicker').innerHTML = Object.entries(MAPS).map(([id, M]) =>
   `<button type="button" role="radio" class="mapOpt" data-map="${id}" aria-checked="false"><span class="mapPic"></span><span class="mapLabel">${M.name}</span></button>`).join('');
 $('mapPicker').addEventListener('click', e => {
@@ -4812,7 +4982,7 @@ function syncMapPicker() {
     const src = MAP_THUMBS[b.dataset.map], pic = b.querySelector('.mapPic');
     let img = pic.querySelector('img');
     if (src && !img) { img = document.createElement('img'); img.alt = ''; pic.appendChild(img); }
-    if (src && img.src !== src) img.src = src;
+    if (src && img.getAttribute('src') !== src) img.src = src;
   }
 }
 { const base = renderScreens; renderScreens = function () {
@@ -4897,15 +5067,13 @@ await nextFrame(); await nextFrame();
 {
   // las fotos esperan a que estén todos los modelos (cabezas y piezas de TRELLIS), o saldrían con las versiones de código
   await Promise.race([modelsReady, new Promise(r => setTimeout(r, 30000))]);
-  const want = [lookKey(), ...SPECIES.map(sp => lookKey(sp)), ...ACC_OK.map(a => accKey(a))].filter((k, i, a) => a.indexOf(k) === i && !thumbs.has(k));
-  const maps = Object.keys(MAPS).filter(id => !MAP_THUMBS[id]);
-  const total = want.length + maps.length; let done = 0;
+  const want = [lookKey()].filter(k => !thumbs.has(k));   // solo tu aspecto, y solo si lo has cambiado; el resto viene hecho
+  const total = want.length; let done = 0;
   const step = () => loader.set(96 + 4 * (++done / Math.max(1, total)), 'Fotografiando pilotos y mapas');
   for (const key of want) { const [sp, c, a, view] = key.split('|'); keepThumb(key, await captureThumb(sp, c, a, view)); step(); await nextFrame(); }
-  for (const id of maps) { await setMap(id); step(); await nextFrame(); }
-  if (currentMapId !== 'hielo') await setMap('hielo');
   if (MAP_THUMBS[currentMapId]) $('mapImg').src = MAP_THUMBS[currentMapId];
   refreshThumbs(); syncMapPicker();
 }
 loader.set(100, 'Listo');
 setTimeout(() => { loader.close(); thumbsOn = true; pumpThumbs(); }, 380);
+setTimeout(mapProps, 2500);   // con el menú ya visible, el resto de modelos de fondo

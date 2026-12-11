@@ -43,6 +43,7 @@
           <span class="ltext"><b id="lookName">Gato</b><small id="lookAcc">Con bufanda</small></span>
           <span class="lgo">Cambiar look</span>
         </button>
+        <button type="button" id="trainBtn"><b>Entrenamiento</b><small>Aprende a moverte sin gravedad en un minuto</small></button>
       </form>
 
       <aside id="matchPanel" class="glass">
@@ -92,6 +93,8 @@
             <h3>Ajustes de la partida</h3>
             <label class="row modeRow">Modo de juego <select id="setMode" aria-label="Modo de juego"><option value="ffa">Todos contra todos</option><option value="tdm">Por equipos</option><option value="koth">Rey de la colina</option><option value="ctf">Captura de bandera</option></select></label>
             <label class="row">Rellenar con bots <input type="checkbox" id="setBots"></label>
+            <label class="row modeRow" id="diffRow">Dificultad de los bots <select id="setDiff"><option value="easy">Fácil: para aprender</option><option value="normal">Normal</option><option value="hard">Difícil: apuntan y reaccionan mejor</option></select></label>
+            <label class="row">Cápsulas de vida, escudo y daño <input type="checkbox" id="setCaps"></label>
             <label class="row">Jugadores máximos <output id="maxOut"></output>
               <input type="range" id="setMax" min="2" max="12" step="1"></label>
             <label class="row">Derribos para ganar <output id="killOut"></output>
@@ -245,11 +248,12 @@
       <div id="wSlots" class="wSlots"></div>
     </section>
 
+    <section id="tut" class="hpanel" hidden><span id="tutNum"></span><h3 id="tutTitle"></h3><p id="tutText" aria-live="polite"></p><div class="tutBar"><span id="tutFill"></span></div><button type="button" id="tutSkip" tabindex="-1"></button></section>
     <div id="banner" hidden><b id="bannerTitle"></b><small id="bannerSub"></small></div>
     <div id="scope" hidden aria-hidden="true"></div>
     <div id="xpPops" aria-hidden="true"></div>
     <div id="xpChip" hidden><b id="xpChipNum">+0</b> exp.</div>
-    <div id="arrows" aria-hidden="true"></div>
+    <div id="arrows" aria-hidden="true"><div id="tutMark" hidden><i></i><b></b></div></div>
     <p id="grabHint"></p>
     <p id="edgeWarn" hidden>Límite del mapa</p>
     <p id="lockHint">Haz clic para controlar la cámara</p>

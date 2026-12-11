@@ -85,7 +85,20 @@ export const SPECIES_NAMES = { astro: 'Astronauta', piloto: 'Piloto', gris: 'Gri
   insecto: 'Insecto', reptil: 'Reptil', droide: 'Droide', dron: 'Dron', mecha: 'Mecha' };
 export const COLORS = ['#FFB347', '#FF5C7A', '#6FF3FF', '#9B8CFF', '#7BE08A', '#FFE066', '#FF8FD0', '#5BA8FF', '#F2F4F8', '#FF7A3C', '#3DDCB0', '#C9A0FF'];
 
-export const DEFAULT_SETTINGS = { bots: true, maxPlayers: 8, killTarget: 15, minutes: 8, map: 'hielo', mode: 'ffa' };
+export const DEFAULT_SETTINGS = { bots: true, maxPlayers: 8, killTarget: 15, minutes: 8, map: 'hielo', mode: 'ffa', difficulty: 'normal', caps: true };
+// dificultad de los bots: cuánto fallan, cuánto tardan en reaccionar y en volver a disparar, y cuánto daño te hacen
+export const DIFFICULTY = {
+  easy: { name: 'Fácil', err: 2, react: 2, cool: 1.8, dmg: 0.55 },
+  normal: { name: 'Normal', err: 1, react: 1, cool: 1, dmg: 1 },
+  hard: { name: 'Difícil', err: 0.5, react: 0.45, cool: 0.5, dmg: 1.15 },
+};
+// cápsulas que flotan por el mapa: se cogen al tocarlas y al rato sale otra en otro sitio
+export const CAPS = {
+  radius: 2.6, list: ['hp', 'shield', 'dmg', 'hp', 'shield', 'hp'],
+  hp: { name: 'Vida', amount: 100, back: 20000, color: '#7be08a' },
+  shield: { name: 'Escudo', amount: 75, back: 25000, color: '#5ba8ff' },
+  dmg: { name: 'Daño doble', mult: 2, ms: 12000, back: 40000, color: '#ffe066' },
+};
 
 // ---------- modos de juego y equipos ----------
 export const MODES = {
