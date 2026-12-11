@@ -249,7 +249,7 @@ async function loadPropModels(gltf, tick) {
 function modelLoader() {
   const g = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   return { loadAsync: async url => {
-    const r = await g.loadAsync(url);
+    const r = await g.loadAsync(`${url}?v=2`);   // subir el número al cambiar los modelos (el navegador los guarda 7 días)
     r.scene.traverse(o => {
       if (!o.isMesh) return;
       for (const [k, a] of Object.entries(o.geometry.attributes)) {
