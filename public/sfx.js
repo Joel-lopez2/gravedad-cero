@@ -175,6 +175,36 @@ export function play(name, vol = 1, pan = 0, dir = null) {
       osc(o, 'triangle', 420, t, 0.07, { vol: 0.06, to: 160 });
       break;
     }
+    // armas alienígenas
+    case 'singularity': {   // soplido grave que se hunde
+      const o = out(pan, vol, 0.4);
+      osc(o, 'sine', 210, t, 0.5, { vol: 0.2, to: 38 }); osc(o, 'triangle', 320, t, 0.3, { vol: 0.05, to: 70 });
+      hiss(o, t, 0.35, { vol: 0.08, type: 'bandpass', from: 300, to: 1400, q: 2, attack: 0.08 });
+      break;
+    }
+    case 'hole': {   // el agujero abierto: zumbido que sube hasta reventar
+      const o = out(pan, vol, 0.4);
+      osc(o, 'sine', 46, t, 1.6, { vol: 0.22, to: 120, attack: 0.15 }); osc(o, 'sawtooth', 60, t, 1.6, { vol: 0.03, to: 260, attack: 0.5 });
+      hiss(o, t, 1.6, { vol: 0.09, type: 'bandpass', from: 250, to: 2200, q: 3, attack: 0.4 });
+      break;
+    }
+    case 'medusa': {   // tres burbujas húmedas
+      const o = out(pan, vol, 0.2);
+      for (let i = 0; i < 3; i++) osc(o, 'sine', 300 + i * 110, t + i * 0.045, 0.11, { vol: 0.12, to: 760 + i * 160 });
+      hiss(o, t, 0.06, { vol: 0.04, type: 'lowpass', from: 900, to: 300 });
+      break;
+    }
+    case 'prism': {   // cristal tañido
+      const o = out(pan, vol, 0.3), d = (Math.random() - 0.5) * 60;
+      osc(o, 'triangle', 1560, t, 0.16, { vol: 0.07, to: 1180, detune: d }); osc(o, 'sine', 2340, t, 0.22, { vol: 0.04, detune: d }); osc(o, 'sine', 190, t, 0.07, { vol: 0.09, to: 80 });
+      break;
+    }
+    case 'clink': { const o = out(pan, vol, 0.3); osc(o, 'sine', 2600 + Math.random() * 500, t, 0.14, { vol: 0.07 }); osc(o, 'triangle', 1700, t, 0.06, { vol: 0.05 }); break; }
+    case 'eel': {   // chisporroteo eléctrico
+      const o = out(pan, vol, 0.1);
+      hiss(o, t, 0.1, { vol: 0.12, type: 'highpass', from: 2600 + Math.random() * 1800, to: 1500 }); osc(o, 'sawtooth', 95 + Math.random() * 40, t, 0.1, { vol: 0.045, to: 70 });
+      break;
+    }
     case 'flyby': { // bala enemiga que pasa cerca: silbido que barre
       const o = out(pan, vol, 0.05);
       hiss(o, t, 0.28, { vol: 0.32, type: 'bandpass', from: 2600, to: 900, q: 6, attack: 0.06 });

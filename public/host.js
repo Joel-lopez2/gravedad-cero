@@ -12,6 +12,9 @@ const MAX_ROOMS = 20, MSG_PER_SEC = 120, MSG_BURST = 240, CHATTY_PER_SEC = 4;
 // nombre visible: sin caracteres de control ni espacios de sobra
 const cleanName = n => String(n || '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim().slice(0, 14) || 'Piloto';
 const rooms = new Map();
+const BOT_WEAPONS = ['blaster', 'sniper', 'shotgun', 'singularity', 'medusa', 'prism', 'eel'];
+// a qué distancias usa un bot cada arma principal (fuera de ahí, el bláster)
+const BOT_RANGE = { sniper: [30, 999], shotgun: [0, 16], singularity: [9, 34], medusa: [0, 45], prism: [0, 70], eel: [0, 24] };
 let nextId = 1, nextShot = 1;
 const ACCESSORIES = ['none', 'cape', 'hat', 'crown'];
 const BOT_NAMES = ['Bigotes', 'Cometa', 'Pelusa', 'Turrón', 'Chispa', 'Nube', 'Garbanzo', 'Polvorón', 'Trufa', 'Canela', 'Mochi', 'Piñón'];
@@ -106,7 +109,7 @@ function addBot(room) {
     color: COLORS.find(c => !usedC.has(c)) || COLORS[0],
     accessory: ACCESSORIES[Math.floor(Math.random() * ACCESSORIES.length)],
     ai: { target: null, wander: null, strafe: Math.random() < 0.5 ? 1 : -1, think: 0, burst: 0, skill: 0.75 + Math.random() * 0.25 },
-    loadout: { weapon: ['blaster', 'blaster', 'sniper', 'shotgun'][Math.floor(Math.random() * 4)], ability: Math.random() < 0.7 ? 'charge' : 'shield' },
+    loadout: { weapon: BOT_WEAPONS[Math.floor(Math.random() * BOT_WEAPONS.length)], ability: Math.random() < 0.7 ? 'charge' : 'shield' },
   });
   if (isTeamMode(room)) bot.team = smallerTeam(room);
   room.players.set(bot.id, bot);
@@ -453,23 +456,23 @@ function modeSnap(room) {
   return o;
 }
 
-function explode(room, shot, at) {
-  bcast(room, { t: 'boom', at: at.map(r2), r: CHARGE.radius });
+function explode(room, shot, at, C = CHARGE, why = 'carga') {
+  bcast(room, { t: 'boom', at: at.map(r2), r: C.radius, id: shot.id, ...(C === CHARGE ? {} : { w: shot.w }) });
   for (const p of room.players.values()) {
     if (!p.alive) continue;
     const d = dist(p.p, at);
-    if (d > CHARGE.radius) continue;
-    const k = 1 - d / CHARGE.radius;
+    if (d > C.radius) continue;
+    const k = 1 - d / C.radius;
     const dir = d > 0.01 ? norm(sub(p.p, at)) : [0, 1, 0];
-    const push = scale(dir, CHARGE.push * (0.35 + 0.65 * k));
+    const push = scale(dir, C.push * (0.35 + 0.65 * k));
     if (p.bot) p.v = add(p.v, push); else send(p.ws, { t: 'push', v: push.map(r2) });
-    damage(room, p, CHARGE.damage * (0.25 + 0.75 * k), shot.owner, 'carga');
+    damage(room, p, C.damage * (0.25 + 0.75 * k), shot.owner, why);
   }
   for (const db of room.debris) {
     const d = dist(db.p, at);
-    if (d > CHARGE.radius * 1.5) continue;
+    if (d > C.radius * 1.5) continue;
     const dir = d > 0.01 ? norm(sub(db.p, at)) : [0, 1, 0];
-    db.v = add(db.v, scale(dir, CHARGE.push * DEBRIS.blastPush * (1 - d / (CHARGE.radius * 1.5)) / db.r));
+    db.v = add(db.v, scale(dir, C.push * DEBRIS.blastPush * (1 - d / (C.radius * 1.5)) / db.r));
   }
 }
 
@@ -541,6 +544,7 @@ function fire(room, p, kind, o, d, wanted) {
     if (p.loadout.ability !== 'charge' || t < p.specialAt) return false;
     p.specialAt = t + CHARGE.cooldown * 1000;
   }
+  if (kind === 'b' && WEAPONS[w].beam) { zap(room, p, o, d, WEAPONS[w]); return true; }
   const W = kind === 'b' ? WEAPONS[w] : CHARGE, n = kind === 'b' ? W.pellets : 1;
   for (let i = 0; i < n; i++) {
     // la escopeta abre sus perdigones en un cono alrededor de donde apuntas
@@ -551,6 +555,62 @@ function fire(room, p, kind, o, d, wanted) {
   }
   return true;
 }
+// Anguila: rayo instantáneo de corto alcance. Da al primer rival que encuentra y salta a los que tenga cerca
+function zap(room, p, o, d, W) {
+  const B = W.beam, end = add(o, scale(d, B.range));
+  const rivals = [...room.players.values()].filter(x => x.alive && enemiesOf(room, p, x));
+  const rock = segAsteroids(room.map.asteroids, o, end);
+  let best = rock ? rock.t : 1, first = null;
+  for (const x of rivals) { const t = segSphere(o, end, x.p, B.radius); if (t >= 0 && t < best) { best = t; first = x; } }
+  const pts = [o], hits = [];
+  if (!first) pts.push(add(o, scale(d, B.range * best)));
+  else {
+    let cur = first; const used = new Set();
+    for (let k = 0; cur; k++) {
+      pts.push([...cur.p]); hits.push(cur); used.add(cur);
+      let next = null, nd = B.jump;
+      if (k < B.jumps) for (const x of rivals) { const dd = dist(x.p, cur.p); if (!used.has(x) && dd < nd && lineOfSight(room, cur.p, x.p)) { nd = dd; next = x; } }
+      cur = next;
+    }
+  }
+  bcast(room, { t: 'zap', by: p.id, w: W.id, pts: pts.map(v => v.map(r2)), hit: hits.length });
+  hits.forEach((x, i) => damage(room, x, W.damage * Math.pow(B.jumpK, i), p.id, W.name.toLowerCase()));
+}
+// Singularidad: el agujero negro se queda quieto, atrae a los rivales y a la chatarra, y al final explota
+function openHole(room, s, at) {
+  const H = WEAPONS[s.w].hole;
+  s.hole = now(); s.p = at; s.pullAt = 0;
+  bcast(room, { t: 'hole', id: s.id, at: at.map(r2), ms: H.time * 1000, r: H.pull });
+}
+function stepHole(room, s, t, dt) {
+  const W = WEAPONS[s.w], H = W.hole, owner = room.players.get(s.owner);
+  if (t - s.hole >= H.time * 1000) { room.shots.delete(s.id); explode(room, s, s.p, H, W.name.toLowerCase()); return; }
+  const tick = t >= s.pullAt; if (tick) s.pullAt = t + 100;   // a los jugadores se les manda el tirón 10 veces por segundo
+  for (const p of room.players.values()) {
+    if (!p.alive || p.id === s.owner || (owner && !enemiesOf(room, owner, p))) continue;
+    const to = sub(s.p, p.p), d = len(to);
+    if (d > H.pull || d < 1.2) continue;
+    const pull = scale(to, H.force * (1 - 0.5 * d / H.pull) / d);
+    if (p.bot) p.v = add(p.v, scale(pull, dt));
+    else if (tick) send(p.ws, { t: 'push', v: scale(pull, 0.1).map(r2) });
+  }
+  for (const db of room.debris) { const to = sub(s.p, db.p), d = len(to); if (d < H.pull && d > 1) db.v = add(db.v, scale(to, H.force * 0.6 * dt / d)); }
+}
+// Medusa: cada larva gira un poco hacia el rival más centrado que tenga delante y a la vista
+function steerShot(room, s, H, dt) {
+  const owner = room.players.get(s.owner); if (!owner) return;
+  let best = null, bd = Math.cos(H.cone);
+  for (const x of room.players.values()) {
+    if (!x.alive || !enemiesOf(room, owner, x)) continue;
+    const to = sub(x.p, s.p), d = len(to); if (d > H.range || d < 0.1) continue;
+    const c = dot(to, s.d) / d;
+    if (c > bd && lineOfSight(room, s.p, x.p)) { bd = c; best = scale(to, 1 / d); }
+  }
+  if (!best) return;
+  const ang = Math.acos(Math.min(1, bd)), k = ang < 1e-3 ? 0 : Math.min(1, H.turn * dt / ang);
+  s.d = norm(add(scale(s.d, 1 - k), scale(best, k)));
+}
+
 // habilidad de escudo: burbuja que absorbe daño unos segundos
 function useShield(room, p) {
   const t = now(), A = ABILITIES.shield;
@@ -560,14 +620,19 @@ function useShield(room, p) {
 }
 
 function stepShots(room, dt) {
-  const t = now();
+  const t = now(), moved = [];   // moved: proyectiles que han cambiado de rumbo (los clientes no pueden adivinarlo)
   for (const s of [...room.shots.values()]) {
+    if (s.hole) { stepHole(room, s, t, dt); continue; }
     if (s.kind === 'c' && s.stuck) {
       if (s.stuckTo) { const o = room.players.get(s.stuckTo); if (o && o.alive) s.p = add(o.p, s.stuck); }
       if (t - s.stuckAt >= CHARGE.fuse * 1000) { room.shots.delete(s.id); explode(room, s, s.p); }
       continue;
     }
     const W = s.kind === 'b' ? WEAPONS[s.w || 'blaster'] : CHARGE;
+    if (s.kind === 'b' && W.homing) {
+      steerShot(room, s, W.homing, dt);
+      if (t >= (s.mvAt || 0)) { s.mvAt = t + 100; moved.push([s.id, ...s.p.map(r2), ...s.d.map(r2), 0]); }
+    }
     const a = s.p, b = add(a, scale(s.d, W.speed * dt));
     let bestT = 2, hitP = null, hitD = null;
     const rock = segAsteroids(room.map.asteroids, a, b);
@@ -588,6 +653,15 @@ function stepShots(room, dt) {
     if (bestT <= 1) {
       const at = add(a, scale(sub(b, a), bestT));
       if (hitD && s.kind === 'b') hitD.v = add(hitD.v, scale(s.d, DEBRIS.boltPush / hitD.r));
+      if (s.kind === 'b' && W.hole) { openHole(room, s, sub(at, scale(s.d, 0.6))); continue; }
+      if (s.kind === 'b' && W.bounces && !hitP && !hitD && (s.bn || 0) < W.bounces) {   // Prisma: rebota en rocas y paredes
+        const po = pushOut(room.map.asteroids, at, 0.25);
+        if (po.n && dot(s.d, po.n) < 0) {
+          s.bn = (s.bn || 0) + 1; s.p = po.p; s.d = norm(sub(s.d, scale(po.n, 2 * dot(s.d, po.n))));
+          moved.push([s.id, ...s.p.map(r2), ...s.d.map(v => Math.round(v * 1000) / 1000), 1]);
+          continue;
+        }
+      }
       if (s.kind === 'b') {
         room.shots.delete(s.id);
         bcast(room, { t: 'gone', id: s.id, at: at.map(r2), hit: hitP ? hitP.id : 0 });
@@ -601,10 +675,12 @@ function stepShots(room, dt) {
     }
     s.p = b;
     if (t - s.born > s.life || len(s.p) > room.map.radius + 30) {
+      if (W.hole) { openHole(room, s, s.p); continue; }
       room.shots.delete(s.id);
       if (s.kind === 'c') explode(room, s, s.p); else bcast(room, { t: 'gone', id: s.id, at: s.p.map(r2), hit: 0 });
     }
   }
+  if (moved.length) bcast(room, { t: 'mv', s: moved });
 }
 
 // ---------- bots ----------
@@ -729,7 +805,7 @@ function stepBot(room, b, dt) {
   if (target && ai.react <= 0 && lineOfSight(room, b.p, target.p)) {
     const d = dist(target.p, b.p);
     // su arma principal cuando le conviene (francotirador de lejos, escopeta de cerca); si no, el bláster
-    const main = b.loadout.weapon, w = (main === 'sniper' && d > 30) || (main === 'shotgun' && d < 16) ? main : 'blaster';
+    const main = b.loadout.weapon, br = BOT_RANGE[main], w = br && d > br[0] && d < br[1] ? main : 'blaster';
     const lead = add(target.p, scale(target.v || [0, 0, 0], d / WEAPONS[w].speed * 0.7));
     // fallan bastante, y más de lejos; agarrados a una roca apuntan algo mejor
     const err = (0.1 + (1 - ai.skill) * 0.3 + d * 0.003) * (b.grab ? 0.7 : 1);

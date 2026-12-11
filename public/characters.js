@@ -131,7 +131,7 @@ function mats() {
 
 // ---------- montaje: piezas sueltas -> una malla por material ----------
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _s = new THREE.Vector3(), _p = new THREE.Vector3();
-class Part {
+export class Part {
   constructor() { this.groups = {}; }
   add(geo, mat, color, pos = [0, 0, 0], rot = [0, 0, 0], scale = [1, 1, 1]) {
     let g = geo.index ? geo.toNonIndexed() : geo.clone();
@@ -171,7 +171,7 @@ function groupFrom(name, entry) {
 
 // geometrías base reutilizadas (pocos polígonos: se ven de lejos casi siempre)
 const G = {};
-function geo() {
+export function geo() {
   if (G.sph) return G;
   G.sph = new THREE.SphereGeometry(1, 20, 14);
   G.sphHi = new THREE.SphereGeometry(1, 28, 20);
@@ -186,7 +186,7 @@ function geo() {
 }
 
 // luces de los trajes: 0,55 de lo que eran (deslumbraban con el bloom)
-const lit = (hex, k) => new THREE.Color(hex).multiplyScalar(k * 0.55);
+export const lit = (hex, k) => new THREE.Color(hex).multiplyScalar(k * 0.55);
 
 // Paleta del traje según la familia
 const SUITS = {
