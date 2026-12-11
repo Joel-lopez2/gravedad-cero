@@ -32,7 +32,7 @@ const ACTIONS = [
   ['grab', 'Agarrarse', ['KeyF', '']], ['charge', 'Lanzar carga', ['KeyV', '']], ['reload', 'Recargar', ['KeyR', '']],
   ['aim', 'Apuntar (teclado)', ['KeyZ', '']], ['board', 'Clasificación', ['Tab', '']], ['shoulder', 'Cambiar de hombro', ['KeyX', '']],
   ['view', 'Primera / tercera persona', ['KeyT', '']], ['mute', 'Silenciar', ['KeyM', '']], ['help', 'Ver u ocultar las teclas', ['KeyH', '']],
-  ...Object.values(WEAPONS).map((w, i) => ['weapon' + (i + 1), w.name, ['Digit' + (i + 1), '']]), ['fire', 'Disparar (teclado)', ['KeyJ', '']],
+  ['fire', 'Disparar (teclado)', ['KeyJ', '']],
 ];
 const DEFAULT_SETTINGS = {
   // controles
@@ -2519,7 +2519,6 @@ addEventListener('keydown', e => {
   if (is('board')) { e.preventDefault(); $('board').hidden = !(room && room.state === 'playing'); renderBoard(); }
   if (!e.repeat) {
     if (is('grab')) toggleGrab();
-    for (let i = 0; i < WLIST.length; i++) if (is('weapon' + (i + 1))) switchWeapon(WLIST[i]);
     if (is('help')) { clearTimeout(legendTimer); $('legend').classList.toggle('folded'); }
     if (is('reload')) reload();
     if (is('charge')) fireCharge();
@@ -2649,7 +2648,7 @@ function nudgeSpin(dir) { spin.touched = true; spin.vel = dir * 4.5; }
       else if (act === 'grab') toggleGrab();
       else if (act === 'charge') fireCharge();
       else if (act === 'reload') reload();
-      else if (act === 'swap') cycleWeapon(1);
+      else if (act === 'swap') openSettings('armeria');
     });
     const up = () => { b.classList.remove('on'); if (mode === 'hold') { if (act === 'fire') fireHeld = false; else touchHeld.delete(act); } };
     b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up);
@@ -2740,10 +2739,8 @@ function pushOff() {
   S.play('push');
   burst(me.pos.clone().addScaledVector(n, -PLAYER_R), { count: 14, speed: 5, size: 0.4, gravity: 0, color: '#eaf6ff', up: 0 });
 }
-// todas las armas, en partida: teclas 1 a 7, la rueda del ratón o el botón Arma; cada una guarda su munición
+// en partida se lleva una sola arma; se cambia en Ajustes > Armería. Cada una guarda su munición
 const WLIST = Object.keys(WEAPONS);
-let wheelAt = 0;
-function cycleWeapon(dir) { switchWeapon(WLIST[(WLIST.indexOf(me.curW) + dir + WLIST.length) % WLIST.length]); }
 function switchWeapon(w) {
   if (!WEAPONS[w] || w === me.curW || !me.alive) return;
   me.ammoBy[me.curW] = me.ammo; me.reloadBy[me.curW] = me.reloadUntil;
@@ -2752,10 +2749,6 @@ function switchWeapon(w) {
   setGunLook(me.avatar, w);
   sendMsg({ t: 'wpn', w });   // los demás lo ven cambiar
 }
-addEventListener('wheel', e => { if (room && room.state === 'playing' && controlling()) {
-  const t = performance.now(); if (t - wheelAt < 180 || Math.abs(e.deltaY) < 4) return;   // un panel táctil manda muchísimos pasos seguidos
-  wheelAt = t; cycleWeapon(e.deltaY > 0 ? 1 : -1);
-} }, { passive: true });
 // el arma en la mano cambia de forma: francotirador largo y fino, escopeta corta y gruesa
 const GUN_TPL = {};
 // plantilla del arma de TRELLIS orientada como el bláster: cañón hacia -Z (el extremo más fino es la boca), lo alto hacia +Y
@@ -3423,7 +3416,7 @@ const TUT = [
     start() { sendMsg({ t: 'dummy', p: tutSpot(18).toArray().map(r2) }); },
     tick(t) { const o = tutDummy(); if (o && o.alive) { t.seen = true; return (1 - o.hp / MAX_HP) * 0.95; } return t.seen ? 1 : 0; },
     mark: () => { const o = tutDummy(); return o && o.alive && o.av.root.position; } },
-  { title: 'Cambia de arma', text: () => tutSay('Toca «Arma» o elige una en la fila de abajo.', `Pulsa de ${tutKey('weapon1')} a ${tutKey('weapon7')} o gira la rueda. Llevas las siete.`),
+  { title: 'Cambia de arma', text: () => tutSay('Llevas una sola. Toca «Armería» y elige otra.', 'Llevas una sola. Pulsa <kbd>Esc</kbd> y elige otra en Ajustes, en la Armería.'),
     start(t) { t.w = me.curW; }, done: t => me.curW !== t.w },
   { title: 'Usa tu habilidad', text: () => tutSay('Toca «Carga».', `Pulsa ${tutKey('charge')}. Tarda unos segundos en volver a estar lista.`), done: () => me.specialReadyAt > performance.now() },
   { title: 'Coge la cápsula', text: () => 'Pasa por encima. Las hay de <b class="c-hp">vida</b>, <b class="c-sh">escudo</b> y <b class="c-dm">daño doble</b>.',
@@ -3979,31 +3972,27 @@ $('spinRight').addEventListener('click', () => nudgeSpin(1));
 
 // ---------- equipamiento (arma y habilidad) ----------
 // ---------- panel de armas y habilidad (abajo a la derecha) ----------
-// El arma que usas, con la munición en grande y una barra de un segmento por bala; debajo, una fila con todas las armas
-// y su tecla (gris si se está recargando). La habilidad
+// El arma que llevas, con la munición en grande y una barra de un segmento por bala. La habilidad
 // muestra su icono, un anillo que se llena y los segundos que faltan.
 let wHudKey = '';
-const weaponKey = w => { const i = WLIST.indexOf(w) + 1; return keyName(settings.binds['weapon' + i][0]) || String(i); };
 function buildWeaponHud() {
   const list = [me.curW];
   $('wSlots').innerHTML = list.map((w, i) => {
-    const key = weaponKey(w), W = WEAPONS[w];
+    const W = WEAPONS[w];
     return `<div class="wSlot" data-w="${w}">`
-      + `<div class="wTop"><kbd>${key}</kbd><span class="wIco">${GEAR_ICONS[w]}</span><span class="wNm">${W.name}</span><span class="wMini"></span></div>`
+      + `<div class="wTop"><span class="wIco">${GEAR_ICONS[w]}</span><span class="wNm">${W.name}</span><span class="wMini"></span></div>`
       + `<div class="wAmmo"><b></b><span>/${W.ammo}</span><em>Recargar con ${keyName(settings.binds.reload[0]) || 'R'}</em></div>`
       + `<div class="wBar" style="--n:${W.ammo}"><i></i></div></div>`;
-  }).join('') + `<div class="wRow">${WLIST.map(w => `<button type="button" tabindex="-1" data-pick="${w}" class="${w === me.curW ? 'on' : ''}" aria-label="${WEAPONS[w].name}">${GEAR_ICONS[w]}<kbd>${weaponKey(w)}</kbd></button>`).join('')}</div>`;
+  }).join('');
   const A = ABILITIES[me.loadout.ability];
   $('specialIco').innerHTML = GEAR_ICONS[me.loadout.ability] || '';
   $('specialName').textContent = A.name;
   $('specialKey').textContent = keyName(settings.binds.charge[0]) || 'V';
   $('special').title = `${A.name} (tecla ${keyName(settings.binds.charge[0]) || 'V'})`;
 }
-$('wSlots').addEventListener('pointerdown', e => { const b = e.target.closest('[data-pick]'); if (b) { e.preventDefault(); switchWeapon(b.dataset.pick); } });
 function updateWeaponHud(now) {
-  const key = me.curW + me.loadout.ability + WLIST.map(weaponKey).join() + settings.binds.reload[0] + settings.binds.charge[0];
+  const key = me.curW + me.loadout.ability + settings.binds.reload[0] + settings.binds.charge[0];
   if (key !== wHudKey) { wHudKey = key; buildWeaponHud(); }
-  for (const el of $('wSlots').querySelectorAll('[data-pick]')) { const w = el.dataset.pick; el.classList.toggle('empty', now < (w === me.curW ? me.reloadUntil : me.reloadBy[w] || 0)); }
   for (const el of $('wSlots').querySelectorAll('.wSlot')) {
     const w = el.dataset.w, W = WEAPONS[w], on = w === me.curW;
     const ammo = on ? me.ammo : (me.ammoBy[w] ?? W.ammo), until = on ? me.reloadUntil : (me.reloadBy[w] || 0);
@@ -4070,6 +4059,7 @@ async function captureGear(id) {
   drawScene();
   return url;
 }
+const gearPic = id => thumbs.get(gearKey(id)) || (WEAPONS[id] ? `assets/fotos/arma-${id}.webp` : '');   // la de tu color o la que viene con el juego
 const gearKey = id => `gear|${id}|${WEAPONS[id] ? me.color : ''}`;
 let gearBusy = false;
 async function wantGear(ids) {
@@ -4080,16 +4070,31 @@ async function wantGear(ids) {
 }
 function renderGearShelf() {
   const weapon = lockerCat === 'weapon', list = weapon ? Object.values(WEAPONS) : Object.values(ABILITIES), cur = weapon ? me.loadout.weapon : me.loadout.ability;
-  $('shelfTitle').textContent = weapon ? 'Arma inicial' : 'Habilidad';
-  $('shelfCount').textContent = weapon ? 'Con la que empiezas. En la partida cambias con 1 a 7 o la rueda' : 'Se usa con la tecla V';
+  $('shelfTitle').textContent = weapon ? 'Arma' : 'Habilidad';
+  $('shelfCount').textContent = weapon ? 'En la partida llevas solo esta. Se cambia en Ajustes, en la Armería' : 'Se usa con la tecla V';
   $('shelfGrid').innerHTML = list.map(g => {
     const st = GEAR_STATS[g.id], on = g.id === cur;
     const stats = st ? `<span class="stats">Daño ${bars(st[0])}<br>Cadencia ${bars(st[1])}<br>Alcance ${bars(st[2])}</span>` : `<span class="stats">Recarga ${g.cooldown} s</span>`;
-    const pic = thumbs.get(gearKey(g.id));
+    const pic = gearPic(g.id);
     return `<button type="button" class="tile" role="radio" aria-checked="${on}" tabindex="${on ? 0 : -1}" data-v="${g.id}" title="${g.desc}"><span class="pic">${pic ? `<img alt="" src="${pic}">` : `<span class="gearPic">${GEAR_ICONS[g.id]}</span>`}</span>${g.name}${stats}</button>`;
   }).join('');
   const missing = list.map(g => g.id).filter(id => !thumbs.has(gearKey(id)));
   if (missing.length) wantGear(missing);
+}
+// Armería (en Ajustes): la única forma de cambiar de arma durante la partida
+function equipWeapon(w) {
+  if (!WEAPONS[w] || w === me.curW) return;
+  if (!(room && room.state === 'playing')) { setLoadout({ weapon: w }); return; }
+  me.loadout = validLoadout({ ...me.loadout, weapon: w });
+  localSet('gc-equipo', JSON.stringify(me.loadout));
+  if (me.alive) switchWeapon(w); else { me.curW = w; sendMsg({ t: 'wpn', w }); }   // derribado: sale con ella al reaparecer
+}
+function armoryHTML() {
+  return `<p class="setNote">En la partida llevas una sola arma. Toca otra para cambiarla.</p>
+    <div class="armory" role="radiogroup" aria-label="Arma">${Object.values(WEAPONS).map(g => { const st = GEAR_STATS[g.id], on = g.id === me.curW;
+      return `<button type="button" class="tile" role="radio" aria-checked="${on}" data-weapon="${g.id}"><span class="pic"><img alt="" src="${gearPic(g.id)}"></span>
+        <span class="aTxt"><b>${g.name}</b><span class="stats"><span>Daño <i>${bars(st[0])}</i></span><span>Cadencia <i>${bars(st[1])}</i></span><span>Alcance <i>${bars(st[2])}</i></span></span></span></button>`; }).join('')}</div>
+    <p class="armDesc" aria-live="polite"><b>${WEAPONS[me.curW].name}.</b> ${WEAPONS[me.curW].desc}</p>`;
 }
 function setLoadout(patch) {
   me.loadout = validLoadout({ ...me.loadout, ...patch });
@@ -4621,6 +4626,7 @@ const pct = v => `${Math.round(v)}%`;
 
 // Lista de opciones por sección. t: range | toggle | chips | swatch | binds | crossPreview | action | note
 const SETTINGS_UI = {
+  armeria: { name: 'Armería', groups: [['Tu arma', [{ t: 'armory' }]]] },
   controles: { name: 'Controles', groups: [
     ['Ratón y panel táctil', [
       { k: 'touchpad', t: 'toggle', label: 'Juego con panel táctil', note: 'Para Chromebook o portátil sin ratón. Un toque empieza a disparar y otro lo para (o mantén J), apuntar se alterna con toque de dos dedos, la mira va más rápida con aceleración y la ayuda al apuntar es algo mayor.' },
@@ -4718,7 +4724,7 @@ const SETTINGS_UI = {
     ]],
   ] },
 };
-let setSection = 'controles', listening = null;   // listening: [acción, 0|1] mientras se espera una tecla
+let setSection = 'armeria', listening = null;   // listening: [acción, 0|1] mientras se espera una tecla
 
 function renderSettings() {
   $('setTabs').innerHTML = Object.entries(SETTINGS_UI).map(([id, sec]) =>
@@ -4728,7 +4734,8 @@ function renderSettings() {
   const cols = [[], []];
   groups.forEach((g, i) => cols[groups.length === 3 && i === 2 ? 0 : i % 2].push(g));
   if (setSection === 'controles') { cols[0] = [groups[0], groups[1]]; cols[1] = [groups[2]]; }
-  $('setBody').innerHTML = cols.map(col => `<div class="setCol">${col.map(([title, items]) =>
+  $('setBody').classList.toggle('solo', groups.length === 1);
+  $('setBody').innerHTML = cols.filter(c => c.length).map(col => `<div class="setCol">${col.map(([title, items]) =>
     `<section class="setSec"><h3>${title}</h3>${items.map(itemHTML).join('')}</section>`).join('')}</div>`).join('');
   applyHud();
 }
@@ -4747,6 +4754,7 @@ function itemHTML(it) {
     case 'swatch': return `<div class="setRow"><span>${it.label}</span><div class="swatchRow" role="radiogroup" aria-label="${it.label}">${SWATCHES.map(c =>
       `<button type="button" role="radio" data-k="${it.k}" data-v="${c}" aria-checked="${v === c}" aria-label="${it.label}: ${c}" style="background:${c}"></button>`).join('')}</div></div>`;
     case 'action': return `<div class="setRow"><button type="button" class="setBtn" data-act="${it.act}">${it.label}</button>${note}</div>`;
+    case 'armory': return armoryHTML();
     case 'note': return `<p class="setNote">${it.text}</p>`;
     case 'crossPreview': return `<div class="crossRow"><div class="crossPrev" aria-hidden="true"><div id="crossPrev" class="xh ${settings.crosshair}" style="--spread:0"><span class="ring"></span><span class="dot"></span><i></i><i></i><i></i><i></i></div></div>
       <small class="setNote">Así se verá la mira en partida.</small></div>`;
@@ -4789,6 +4797,8 @@ $('setBody').addEventListener('change', e => {
   else if (el.type === 'range') setValue(el.dataset.k, settings[el.dataset.k]);
 });
 $('setBody').addEventListener('click', e => {
+  const gun = e.target.closest('button[data-weapon]');
+  if (gun) { equipWeapon(gun.dataset.weapon); renderSettings(); $('setBody').querySelector(`[data-weapon="${gun.dataset.weapon}"]`)?.focus({ preventScroll: true }); return; }
   const chip = e.target.closest('button[data-k]');
   if (chip) {
     const k = chip.dataset.k, raw = chip.dataset.v;
@@ -4842,8 +4852,7 @@ function applyGraphics() {
   if (spaceEnv && game.scene.environment !== env) { game.scene.environment = env; remakeMaterials(); }
 }
 const LEGEND = [['Moverse', ['forward', 'left', 'back', 'right']], ['Subir / bajar', ['up', 'down']], ['Sprint', ['sprint']], ['Girar', ['rollL', 'rollR']],
-  ['Agarrarse', ['grab']], ['Apuntar', null], ['Armas', WLIST.map((w, i) => 'weapon' + (i + 1))], ['Carga', ['charge']], ['Recargar', ['reload']], ['Clasificación', ['board']], ['Vista', ['view']]];
-const LEGEND_W = LEGEND.find(l => l[0] === 'Armas')[1];
+  ['Agarrarse', ['grab']], ['Apuntar', null], ['Cambiar arma', 'Esc'], ['Carga', ['charge']], ['Recargar', ['reload']], ['Clasificación', ['board']], ['Vista', ['view']]];
 let lastEnemyColor = null;
 function applyHud() {
   const root = document.documentElement.style, enemy = enemyColor();
@@ -4866,16 +4875,17 @@ function applyHud() {
   }
   if (typeof holo !== 'undefined') holo.setEnemy(enemy);
   // leyenda del HUD con las teclas actuales
-  $('legend').innerHTML = LEGEND.map(([name, acts]) => `<div><dt>${name}</dt><dd>${acts === LEGEND_W ? `${keyName(settings.binds.weapon1[0])} a ${keyName(settings.binds.weapon7[0])}` : acts ? acts.map(a => keyName(settings.binds[a][0])).join(' · ') : 'Clic dcho'}</dd></div>`).join('')
+  $('legend').innerHTML = LEGEND.map(([name, acts]) => `<div><dt>${name}</dt><dd>${typeof acts === 'string' ? acts : acts ? acts.map(a => keyName(settings.binds[a][0])).join(' · ') : 'Clic dcho'}</dd></div>`).join('')
     + `<span class="legendChip">Teclas · ${keyName(settings.binds.help[0])}</span>`;
 }
-function openSettings() {
+function openSettings(section) {
+  if (section) setSection = section;
   releasePointer();
   renderSettings();
   const inMatch = !!room && room.state !== 'lobby';
   $('leaveBtn').hidden = !inMatch; resetLeave();
   $('closeSettings').textContent = inMatch ? 'Volver a la partida' : 'Cerrar';
-  $('settingsModal').hidden = false; $('closeSettings').focus();
+  $('settingsModal').hidden = false; $('settingsModal').scrollTop = 0; $('closeSettings').focus({ preventScroll: true });
 }
 // abandonar: dos pulsaciones (la primera pide confirmación durante 4 s) para no salir por un clic sin querer
 let leaveTimer = 0;

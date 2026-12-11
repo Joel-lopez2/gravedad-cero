@@ -13,8 +13,8 @@ const MAX_ROOMS = 20, MSG_PER_SEC = 120, MSG_BURST = 240, CHATTY_PER_SEC = 4;
 const cleanName = n => String(n || '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim().slice(0, 14) || 'Piloto';
 const rooms = new Map();
 const BOT_WEAPONS = ['blaster', 'sniper', 'shotgun', 'singularity', 'medusa', 'prism', 'eel'];
-// a qué distancias usa un bot cada arma principal (fuera de ahí, el bláster)
-const BOT_RANGE = { blaster: [12, 60], sniper: [28, 999], shotgun: [0, 15], singularity: [10, 34], medusa: [0, 42], prism: [0, 70], eel: [0, 23] };
+// hasta qué distancia dispara un bot con cada arma
+const BOT_RANGE = { blaster: 70, sniper: 999, shotgun: 18, singularity: 34, medusa: 45, prism: 75, eel: 24 };
 const BOT_DIST = { shotgun: [6, 12], eel: [9, 18], sniper: [32, 50] };   // dónde se coloca según su arma principal
 // arma que lleva en la mano alguien ahora mismo; se avisa a todos para que la vean cambiar
 function holdWeapon(room, p, w) { if (p.curW === w) return; p.curW = w; bcast(room, { t: 'wpn', id: p.id, w }); }
@@ -23,18 +23,6 @@ function rareWeapon(room) {
   const n = Object.fromEntries(BOT_WEAPONS.map(w => [w, Math.random() * 0.5]));
   for (const p of room.players.values()) if (p.bot && p.loadout) n[p.loadout.weapon]++;
   return BOT_WEAPONS.reduce((a, b) => (n[b] < n[a] ? b : a));
-}
-// un bot cambia de arma cada pocos segundos, o antes si la suya no sirve a esa distancia
-function botWeapon(room, b, d, t) {
-  const fits = w => d >= BOT_RANGE[w][0] && d <= BOT_RANGE[w][1];
-  const empty = t < (b.reloadBy[b.curW] || 0);
-  if (b.curW && fits(b.curW) && !empty && t < (b.ai.wAt || 0)) return b.curW;
-  if (b.curW && t < (b.ai.wMin || 0)) return b.curW;   // ni tan deprisa que parpadee
-  const main = b.loadout.weapon, opts = BOT_WEAPONS.filter(w => fits(w) && w !== b.curW && t >= (b.reloadBy[w] || 0));
-  const w = fits(main) && main !== b.curW && t >= (b.reloadBy[main] || 0) && Math.random() < 0.65 ? main : opts.length ? opts[Math.floor(Math.random() * opts.length)] : b.curW || main;
-  b.ai.wAt = t + 5000 + Math.random() * 5000; b.ai.wMin = t + 1200; b.ai.burst = 0;
-  holdWeapon(room, b, w);
-  return w;
 }
 let nextId = 1, nextShot = 1;
 const ACCESSORIES = ['none', 'cape', 'hat', 'crown'];
@@ -151,7 +139,8 @@ function fillBots(room) {
 }
 
 function spawn(room, p) {
-  if (p.bot) { p.ai.wAt = 0; p.curW = p.loadout.weapon; } else if (!p.curW) p.curW = p.loadout.weapon;
+  // cada uno lleva una sola arma; los bots cambian de una vida a otra y las personas, en la Armería
+  if (p.bot) { if (p.deaths && !p.ai.dummy) p.loadout.weapon = rareWeapon(room); p.curW = p.loadout.weapon; } else if (!p.curW) p.curW = p.loadout.weapon;
   p.dmgUntil = 0; p.lastW = null; p.stunUntil = 0; p.ammoBy = {}; p.reloadBy = {}; p.lastFireBy = {}; p.bubble = 0; p.bubbleUntil = 0;
   if (room.settings.mode === 'ctf' && p.team) {
     // cerca de su base, a un lado al azar, fuera de las rocas
@@ -602,7 +591,7 @@ function fire(room, p, kind, o, d, wanted) {
   d = norm(d);
   let w = 'blaster';
   if (kind === 'b') {
-    w = WEAPONS[wanted] ? wanted : 'blaster';   // todo el mundo lleva todas las armas
+    w = WEAPONS[p.curW] ? p.curW : WEAPONS[wanted] ? wanted : 'blaster';   // solo dispara el arma que lleva
     const W = WEAPONS[w];
     if (p.lastW && p.lastW !== w && t - p.lastFire < 250) return false;   // cambiar de arma lleva un momento
     if (p.ammoBy[w] === undefined) p.ammoBy[w] = W.ammo;
@@ -874,13 +863,13 @@ function stepBot(room, b, dt) {
   ai.cool = Math.max(0, (ai.cool || 0) - dt);
   if (target && ai.react <= 0 && lineOfSight(room, b.p, target.p)) {
     const d = dist(target.p, b.p);
-    const w = botWeapon(room, b, d, t);   // arma según la distancia, y variando
+    const w = b.loadout.weapon, reach = d <= BOT_RANGE[w];
     const lead = add(target.p, scale(target.v || [0, 0, 0], d / WEAPONS[w].speed * 0.7));
     // fallan bastante, y más de lejos; agarrados a una roca apuntan algo mejor
     const err = (0.1 + (1 - ai.skill) * 0.3 + d * 0.003) * (b.grab ? 0.7 : 1) * diffOf(room).err;
     const dir = norm(add(norm(sub(lead, b.p)), [(Math.random() - 0.5) * err, (Math.random() - 0.5) * err, (Math.random() - 0.5) * err]));
     const muzzle = add(b.p, scale(dir, 1.2));
-    if (ai.burst > 0 || (ai.cool <= 0 && Math.random() < dt * 1.2)) {
+    if (reach && (ai.burst > 0 || (ai.cool <= 0 && Math.random() < dt * 1.2))) {
       if (ai.burst <= 0) ai.burst = 3 + Math.floor(Math.random() * 5);
       if (fire(room, b, 'b', muzzle, dir, w)) {
         ai.burst--; b.v = sub(b.v, scale(dir, WEAPONS[w].recoil));
@@ -1044,7 +1033,7 @@ export function hostConnection(ws) {
         break;
       case 'fire': if ((me.stunUntil || 0) <= now()) fire(room, me, m.k === 'c' ? 'c' : 'b', m.o, m.d, WEAPONS[m.w] ? m.w : 'blaster'); break;
       case 'ability': if ((me.stunUntil || 0) <= now()) useShield(room, me); break;
-      case 'wpn': if (me.alive && WEAPONS[m.w]) holdWeapon(room, me, m.w); break;   // ha cambiado de arma
+      case 'wpn': if (Object.hasOwn(WEAPONS, m.w)) { me.loadout = { ...me.loadout, weapon: m.w }; holdWeapon(room, me, m.w); } break;   // ha cambiado de arma en la Armería
       case 'dummy': case 'trainCap': {   // entrenamiento: poner la diana o una cápsula
         if (!room.training || !Array.isArray(m.p) || m.p.length !== 3 || !m.p.every(Number.isFinite)) break;
         if (m.t === 'trainCap') { room.caps = [{ k: 'shield', p: m.p, at: 0 }]; me.shield = 0; bcast(room, { t: 'cap', i: 0, k: 'shield', p: m.p }); break; }

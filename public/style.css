@@ -967,15 +967,7 @@ body.touch #radarBox { transform: scale(.72); transform-origin: left top; }
 #scope::after { width: 1px; height: min(68vh, 68vw); transform: translate(-50%, -50%); }
 @media (prefers-reduced-motion: reduce) { #scope { transition: none; } }
 
-/* fila con todas las armas y su tecla, bajo el arma que llevas */
-.wRow { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
-.wRow button { all: unset; box-sizing: border-box; position: relative; display: grid; place-items: center; height: 40px; padding: 2px 2px 14px; color: #a9cde6; background: rgba(255, 255, 255, .06); border-bottom: 2px solid transparent; }
-.wRow svg { width: 21px; height: 21px; }
-.wRow kbd { position: absolute; left: 0; right: 0; bottom: 1px; text-align: center; font: 400 11px/1 var(--hud); color: #cfe6f7; background: none; border: 0; padding: 0; }
-.wRow .on { color: #6ff3ff; background: rgba(111, 243, 255, .16); border-bottom-color: #6ff3ff; }
-.wRow .empty { opacity: .4; }
 .wSlots { min-width: 236px; }
-body.touch .wRow button { pointer-events: auto; height: 48px; }
 
 /* ---------- entrenamiento ---------- */
 #trainBtn { width: 100%; margin-top: 12px; display: grid; gap: 2px; text-align: left; padding: 11px 14px; border-radius: 4px; cursor: pointer;
@@ -1018,3 +1010,17 @@ body.touch #tutSkip { pointer-events: auto; padding: 10px 14px; margin: -8px -14
 body.touch #tutTitle { font-size: 16px; } body.touch #tutText { font-size: 13px; line-height: 1.35; margin-bottom: 4px; }
 body.touch #tut { z-index: 13; }
 @media (prefers-reduced-motion: reduce) { #tutFill { transition: none; } }
+
+/* ---------- armería (en Ajustes) ---------- */
+.setGrid.solo { grid-template-columns: 1fr; }
+.armory { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(205px, 100%), 1fr)); gap: 8px; }
+.armory .tile { grid-template-columns: 76px minmax(0, 1fr); gap: 10px; align-items: center; text-align: left; padding: 7px; cursor: pointer; }
+.armory .tile:hover { transform: none; }
+.armory .aTxt { display: grid; gap: 3px; min-width: 0; }
+.armory b { font: 400 16px var(--display); color: #fff; }
+.armory .stats { display: grid; gap: 1px; font-size: 12px; }
+.armory .stats > span { display: flex; justify-content: space-between; }
+.armDesc { margin: 0; min-height: 2.7em; font: 500 14px/1.35 var(--body); color: #e6efff; }
+@media (max-width: 700px) { .armory { grid-template-columns: 1fr 1fr; } .armory .tile { grid-template-columns: minmax(0, 1fr); } .armory .pic { display: none; } }
+.armory .stats i { font-style: normal; color: var(--ion); font-size: 10px; letter-spacing: 0; }
+.armory .tile[aria-checked=true]::after { right: 4px; top: 4px; transform: scale(.7); transform-origin: right top; }
