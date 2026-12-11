@@ -351,7 +351,7 @@ button.danger.confirm { background: #ff5c7a; color: #2a0610; border-color: #ff5c
 #feed li.mine { background: rgba(90, 52, 8, .85); color: #ffd9a3; }
 
 /* leyenda de controles: teclas */
-#legend { position: absolute; right: 16px; top: 50%; transform: translateY(-40%); margin: 0; display: grid; gap: 5px; font: 500 12.5px var(--hudtext); }
+#legend { position: absolute; right: 16px; top: 50%; transform: translateY(-56%); margin: 0; display: grid; gap: 5px; font: 500 12.5px var(--hudtext); }
 #legend div { display: grid; grid-template-columns: auto 96px; gap: 8px; align-items: center; justify-items: end; }
 #legend dt { color: #d7ecfb; text-shadow: 0 1px 2px rgba(0,0,0,.9); }
 #legend dd { margin: 0; justify-self: stretch; text-align: center; white-space: nowrap; padding: 4px 8px; font: 400 12px var(--hud);
@@ -442,7 +442,7 @@ button.danger.confirm { background: #ff5c7a; color: #2a0610; border-color: #ff5c
 #arrows { position: absolute; inset: 0; }
 .rarrow { position: absolute; width: 0; height: 0; border-left: 10px solid transparent; border-right: 10px solid transparent; border-bottom: 18px solid #ff5c7a;
   filter: drop-shadow(0 1px 0 rgba(0,0,0,.8)); transform-origin: 50% 50%; }
-#grabHint, #lockHint { position: absolute; left: 50%; top: calc(50% + 42px); transform: translateX(-50%); margin: 0; padding: 4px 12px;
+#grabHint, #lockHint { position: absolute; left: 50%; top: calc(50% + 120px); transform: translateX(-50%); margin: 0; padding: 4px 12px;
   font: 500 14px var(--hudtext); background: rgba(6, 14, 38, .7); white-space: nowrap; }
 #grabHint:empty { display: none; }
 #lockHint { top: calc(50% + 74px); color: #9ff7ff; }
@@ -966,3 +966,13 @@ body.touch #radarBox { transform: scale(.72); transform-origin: left top; }
 #scope::before { width: min(68vh, 68vw); height: 1px; transform: translate(-50%, -50%); }
 #scope::after { width: 1px; height: min(68vh, 68vw); transform: translate(-50%, -50%); }
 @media (prefers-reduced-motion: reduce) { #scope { transition: none; } }
+
+/* fila con todas las armas y su tecla, bajo el arma que llevas */
+.wRow { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.wRow button { all: unset; box-sizing: border-box; position: relative; display: grid; place-items: center; height: 40px; padding: 2px 2px 14px; color: #a9cde6; background: rgba(255, 255, 255, .06); border-bottom: 2px solid transparent; }
+.wRow svg { width: 21px; height: 21px; }
+.wRow kbd { position: absolute; left: 0; right: 0; bottom: 1px; text-align: center; font: 400 11px/1 var(--hud); color: #cfe6f7; background: none; border: 0; padding: 0; }
+.wRow .on { color: #6ff3ff; background: rgba(111, 243, 255, .16); border-bottom-color: #6ff3ff; }
+.wRow .empty { opacity: .4; }
+.wSlots { min-width: 236px; }
+body.touch .wRow button { pointer-events: auto; height: 48px; }

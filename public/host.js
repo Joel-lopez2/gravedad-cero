@@ -14,7 +14,28 @@ const cleanName = n => String(n || '').replace(/[\u0000-\u001f\u007f-\u009f\u200
 const rooms = new Map();
 const BOT_WEAPONS = ['blaster', 'sniper', 'shotgun', 'singularity', 'medusa', 'prism', 'eel'];
 // a qué distancias usa un bot cada arma principal (fuera de ahí, el bláster)
-const BOT_RANGE = { sniper: [30, 999], shotgun: [0, 16], singularity: [9, 34], medusa: [0, 45], prism: [0, 70], eel: [0, 24] };
+const BOT_RANGE = { blaster: [12, 60], sniper: [28, 999], shotgun: [0, 15], singularity: [10, 34], medusa: [0, 42], prism: [0, 70], eel: [0, 23] };
+const BOT_DIST = { shotgun: [6, 12], eel: [9, 18], sniper: [32, 50] };   // dónde se coloca según su arma principal
+// arma que lleva en la mano alguien ahora mismo; se avisa a todos para que la vean cambiar
+function holdWeapon(room, p, w) { if (p.curW === w) return; p.curW = w; bcast(room, { t: 'wpn', id: p.id, w }); }
+// el arma principal de un bot nuevo: la que menos bots lleven (así nunca van todos iguales)
+function rareWeapon(room) {
+  const n = Object.fromEntries(BOT_WEAPONS.map(w => [w, Math.random() * 0.5]));
+  for (const p of room.players.values()) if (p.bot && p.loadout) n[p.loadout.weapon]++;
+  return BOT_WEAPONS.reduce((a, b) => (n[b] < n[a] ? b : a));
+}
+// un bot cambia de arma cada pocos segundos, o antes si la suya no sirve a esa distancia
+function botWeapon(room, b, d, t) {
+  const fits = w => d >= BOT_RANGE[w][0] && d <= BOT_RANGE[w][1];
+  const empty = t < (b.reloadBy[b.curW] || 0);
+  if (b.curW && fits(b.curW) && !empty && t < (b.ai.wAt || 0)) return b.curW;
+  if (b.curW && t < (b.ai.wMin || 0)) return b.curW;   // ni tan deprisa que parpadee
+  const main = b.loadout.weapon, opts = BOT_WEAPONS.filter(w => fits(w) && w !== b.curW && t >= (b.reloadBy[w] || 0));
+  const w = fits(main) && main !== b.curW && t >= (b.reloadBy[main] || 0) && Math.random() < 0.65 ? main : opts.length ? opts[Math.floor(Math.random() * opts.length)] : b.curW || main;
+  b.ai.wAt = t + 5000 + Math.random() * 5000; b.ai.wMin = t + 1200; b.ai.burst = 0;
+  holdWeapon(room, b, w);
+  return w;
+}
 let nextId = 1, nextShot = 1;
 const ACCESSORIES = ['none', 'cape', 'hat', 'crown'];
 const BOT_NAMES = ['Bigotes', 'Cometa', 'Pelusa', 'Turrón', 'Chispa', 'Nube', 'Garbanzo', 'Polvorón', 'Trufa', 'Canela', 'Mochi', 'Piñón'];
@@ -90,7 +111,7 @@ function roomInfo(room) {
     t: 'room', code: room.code, state: room.state, settings: room.settings, adminId: room.adminId, endsAt: room.endsAt,
     results: room.results, score: room.score, winnerTeam: room.winnerTeam,
     public: !!room.public, startsIn: room.startsAt ? Math.max(0, room.startsAt - now()) : 0,
-    players: [...room.players.values()].map(p => ({ id: p.id, name: p.name, weapon: (p.loadout || {}).weapon || 'blaster', species: p.species, color: p.color, accessory: p.accessory || 'none', bot: p.bot, kills: p.kills, deaths: p.deaths, assists: p.assists || 0, team: p.team || null })),
+    players: [...room.players.values()].map(p => ({ id: p.id, name: p.name, weapon: p.curW || (p.loadout || {}).weapon || 'blaster', species: p.species, color: p.color, accessory: p.accessory || 'none', bot: p.bot, kills: p.kills, deaths: p.deaths, assists: p.assists || 0, team: p.team || null })),
   };
 }
 
@@ -109,7 +130,7 @@ function addBot(room) {
     color: COLORS.find(c => !usedC.has(c)) || COLORS[0],
     accessory: ACCESSORIES[Math.floor(Math.random() * ACCESSORIES.length)],
     ai: { target: null, wander: null, strafe: Math.random() < 0.5 ? 1 : -1, think: 0, burst: 0, skill: 0.75 + Math.random() * 0.25 },
-    loadout: { weapon: BOT_WEAPONS[Math.floor(Math.random() * BOT_WEAPONS.length)], ability: Math.random() < 0.7 ? 'charge' : 'shield' },
+    loadout: { weapon: rareWeapon(room), ability: Math.random() < 0.7 ? 'charge' : 'shield' },
   });
   if (isTeamMode(room)) bot.team = smallerTeam(room);
   room.players.set(bot.id, bot);
@@ -130,7 +151,8 @@ function fillBots(room) {
 }
 
 function spawn(room, p) {
-  p.stunUntil = 0; p.ammoBy = {}; p.reloadBy = {}; p.lastFireBy = {}; p.bubble = 0; p.bubbleUntil = 0;
+  if (p.bot) { p.ai.wAt = 0; p.curW = p.loadout.weapon; } else if (!p.curW) p.curW = p.loadout.weapon;
+  p.lastW = null; p.stunUntil = 0; p.ammoBy = {}; p.reloadBy = {}; p.lastFireBy = {}; p.bubble = 0; p.bubbleUntil = 0;
   if (room.settings.mode === 'ctf' && p.team) {
     // cerca de su base, a un lado al azar, fuera de las rocas
     const b = room.map.bases[p.team];
@@ -142,7 +164,7 @@ function spawn(room, p) {
     if (p.hurtBy) p.hurtBy.clear();
     if (p.ai) { p.ai.mode = null; p.ai.modeT = 0; }
     p.spawnedAt = now();
-    bcast(room, { t: 'spawn', id: p.id, p: p.p, q: p.q });
+    bcast(room, { t: 'spawn', id: p.id, p: p.p, q: p.q, w: p.curW });
     return;
   }
   const others = [...room.players.values()].filter(o => o !== p && o.alive && enemiesOf(room, o, p));
@@ -157,7 +179,7 @@ function spawn(room, p) {
   if (p.hurtBy) p.hurtBy.clear();
   if (p.ai) { p.ai.mode = null; p.ai.modeT = 0; }
   p.spawnedAt = now();
-  bcast(room, { t: 'spawn', id: p.id, p: p.p, q: p.q });
+  bcast(room, { t: 'spawn', id: p.id, p: p.p, q: p.q, w: p.curW });
 }
 
 function startMatch(room) {
@@ -534,11 +556,12 @@ function fire(room, p, kind, o, d, wanted) {
   d = norm(d);
   let w = 'blaster';
   if (kind === 'b') {
-    w = wanted === p.loadout.weapon || wanted === 'blaster' ? wanted : 'blaster';   // solo su arma elegida o el bláster
+    w = WEAPONS[wanted] ? wanted : 'blaster';   // todo el mundo lleva todas las armas
     const W = WEAPONS[w];
+    if (p.lastW && p.lastW !== w && t - p.lastFire < 250) return false;   // cambiar de arma lleva un momento
     if (p.ammoBy[w] === undefined) p.ammoBy[w] = W.ammo;
     if (t < (p.reloadBy[w] || 0) || t - (p.lastFireBy[w] || 0) < W.interval * 1000 * 0.8) return false;
-    p.lastFireBy[w] = t; p.lastFire = t; p.ammoBy[w]--;
+    p.lastFireBy[w] = t; p.lastFire = t; p.lastW = w; holdWeapon(room, p, w); p.ammoBy[w]--;
     if (p.ammoBy[w] <= 0) { p.ammoBy[w] = W.ammo; p.reloadBy[w] = t + W.reload * 1000; }
   } else {
     if (p.loadout.ability !== 'charge' || t < p.specialAt) return false;
@@ -766,7 +789,8 @@ function stepBot(room, b, dt) {
   } else if (target) {
     const to = sub(target.p, b.p), d = len(to), dir = scale(to, 1 / (d || 1));
     const side = norm(crossV(dir, [0, 1, 0]));
-    const radial = d > 28 ? 1 : d < 14 ? -1 : 0;
+    const [near, far] = BOT_DIST[b.loadout.weapon] || [14, 28];   // cada arma se pelea a su distancia
+    const radial = d > far ? 1 : d < near ? -1 : 0;
     want = add(scale(dir, radial * 12), scale(side, ai.strafe * 9));
   } else {
     want = scale(norm(sub(ai.wander, b.p)), 11);
@@ -804,8 +828,7 @@ function stepBot(room, b, dt) {
   ai.cool = Math.max(0, (ai.cool || 0) - dt);
   if (target && ai.react <= 0 && lineOfSight(room, b.p, target.p)) {
     const d = dist(target.p, b.p);
-    // su arma principal cuando le conviene (francotirador de lejos, escopeta de cerca); si no, el bláster
-    const main = b.loadout.weapon, br = BOT_RANGE[main], w = br && d > br[0] && d < br[1] ? main : 'blaster';
+    const w = botWeapon(room, b, d, t);   // arma según la distancia, y variando
     const lead = add(target.p, scale(target.v || [0, 0, 0], d / WEAPONS[w].speed * 0.7));
     // fallan bastante, y más de lejos; agarrados a una roca apuntan algo mejor
     const err = (0.1 + (1 - ai.skill) * 0.3 + d * 0.003) * (b.grab ? 0.7 : 1);
@@ -947,7 +970,7 @@ export function hostConnection(ws) {
         if (canSpecies(me, m.species)) me.species = m.species;
         if (canColor(me, m.color)) me.color = m.color;
         if (canAccessory(me, m.accessory)) me.accessory = m.accessory;
-        if (m.loadout && room.state !== 'playing') me.loadout = validLoadout(m.loadout);   // el equipamiento se cambia fuera de la partida
+        if (m.loadout && room.state !== 'playing') { me.loadout = validLoadout(m.loadout); me.curW = me.loadout.weapon; }   // el equipamiento se cambia fuera de la partida
         bcast(room, roomInfo(room));
         break;
       case 's':
@@ -969,8 +992,9 @@ export function hostConnection(ws) {
         break;
       case 'fire': if ((me.stunUntil || 0) <= now()) fire(room, me, m.k === 'c' ? 'c' : 'b', m.o, m.d, WEAPONS[m.w] ? m.w : 'blaster'); break;
       case 'ability': if ((me.stunUntil || 0) <= now()) useShield(room, me); break;
+      case 'wpn': if (me.alive && WEAPONS[m.w]) holdWeapon(room, me, m.w); break;   // ha cambiado de arma
       case 'reload': {   // recarga manual: el servidor también llena el cargador (tras su tiempo)
-        const w = m.w === me.loadout.weapon || m.w === 'blaster' ? m.w : null;
+        const w = WEAPONS[m.w] ? m.w : null;
         if (w && me.alive && now() >= (me.reloadBy[w] || 0)) { me.ammoBy[w] = WEAPONS[w].ammo; me.reloadBy[w] = now() + WEAPONS[w].reload * 1000 * 0.9; }
         break;
       }   // paralizado no se dispara
