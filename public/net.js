@@ -9,13 +9,13 @@ const PREFIX = 'gravedadcero-v1-';
 const PEER_OPTS = { debug: 0, config: { iceServers: ICE_SERVERS } };
 const roomPeerId = code => `${PREFIX}sala-${code}`;
 const publicPeerId = mode => `${PREFIX}pub-${mode}`;
-let hostPeer = null, joinPeer = null, hostMod = null;
+let hostPeer = null, joinPeer = null, hostMod = null, peerId = null;   // peerId: la sala en la que estás (para el relevo)
 
 class Sock {
   constructor() { this.readyState = 0; this.onopen = this.onmessage = this.onclose = this.onerror = null; this._send = this._close = null; }
   send(s) { if (this.readyState === 1 && this._send) this._send(s); }
   close() { if (this.readyState >= 2) return; this.readyState = 3; if (this._close) this._close(); if (this.onclose) this.onclose(); }
-  _open(send, close) { this._send = send; this._close = close; this.readyState = 1; if (this.onopen) this.onopen(); }
+  _open(send, close) { if (this.readyState >= 2) { if (close) close(); return; } this._send = send; this._close = close; this.readyState = 1; if (this.onopen) this.onopen(); }
   _msg(s) { if (this.readyState === 1 && this.onmessage) this.onmessage({ data: typeof s === 'string' ? s : String(s) }); }
   _ended() { if (this.readyState >= 2) return; this.readyState = 3; if (this.onclose) this.onclose(); }
   _fail(msg) { this.readyState = 3; if (this.onerror) this.onerror(msg); if (this.onclose) this.onclose(); }
@@ -67,16 +67,16 @@ async function becomeHost(id) {
 // el anfitrión también juega en su propia sala: conexión directa en memoria
 function playLocally(sock) {
   const ws = hostSideConn(s => queueMicrotask(() => sock._msg(s)), () => sock._ended());
-  hostMod.hostConnection(ws);
+  hostMod.hostConnection(ws, { local: true });
   sock._open(s => queueMicrotask(() => ws.emit('message', s)), () => { if (ws.readyState === 1) { ws.readyState = 3; ws.emit('close'); } });
 }
 // unirse a la sala de otro
-async function joinHost(id, sock) {
+async function joinHost(id, sock, wait = 15000) {
   joinPeer = joinPeer && !joinPeer.destroyed ? joinPeer : await newPeer();
   await new Promise((ok, ko) => {
     const conn = joinPeer.connect(id, { reliable: true, serialization: 'raw' });
     const end = e => { clearTimeout(t); joinPeer.off('error', onErr); if (e) ko(e); };
-    const t = setTimeout(() => { end({ type: 'timeout' }); try { conn.close(); } catch { /* nada */ } }, 15000);
+    const t = setTimeout(() => { end({ type: 'timeout' }); try { conn.close(); } catch { /* nada */ } }, wait);
     const onErr = e => { if (e.type === 'peer-unavailable') end(e); };
     joinPeer.on('error', onErr);
     conn.on('open', () => {
@@ -111,7 +111,7 @@ export function openSocket(kind) {
       if (kind.training) {   // entrenamiento: sala propia, sin conexión con nadie
         hostMod = hostMod || await import('./host.js'); hostMod.startHostLoop(); playLocally(sock);
       } else if (kind.public) {
-        const id = publicPeerId(kind.public);
+        const id = peerId = publicPeerId(kind.public);
         try { await joinHost(id, sock); }
         catch (e) {
           if (e.type !== 'peer-unavailable') throw e;
@@ -120,15 +120,43 @@ export function openSocket(kind) {
           catch (e2) { if (e2.type === 'unavailable-id') await joinHost(id, sock); else throw e2; }   // otro la abrió a la vez
         }
       } else if (kind.create) {
-        await becomeHost(roomPeerId(kind.code)); playLocally(sock);
+        await becomeHost(peerId = roomPeerId(kind.code)); playLocally(sock);
       } else {
-        await joinHost(roomPeerId(kind.room), sock);
+        await joinHost(peerId = roomPeerId(kind.room), sock);
       }
     } catch (e) { closeNet(); sock._fail(errorText(e, kind)); }
   })();
   return sock;
 }
 export const isHosting = () => !!hostPeer;
+export const roomPeer = () => peerId;
+const nap = ms => new Promise(r => setTimeout(r, ms));
+// relevo: se intenta volver a la misma sala; si nadie la tiene y te toca (pasado hostAfter ms), la abres tú con la copia
+export function resumeSocket(id, backup, hostAfter, deadline = 60000) {
+  const sock = new Sock(), t0 = Date.now();
+  closeNet(); peerId = id;
+  (async () => {
+    while (Date.now() - t0 < deadline && sock.readyState === 0) {
+      try { await joinHost(id, sock, 6000); return; }
+      catch (e) { if (joinPeer && !joinPeer.destroyed && e.type !== 'peer-unavailable' && e.type !== 'timeout') { try { joinPeer.destroy(); } catch { /* nada */ } joinPeer = null; } }
+      if (sock.readyState !== 0) return;
+      if (backup && Date.now() - t0 >= hostAfter) {
+        try {
+          await becomeHost(id);
+          if (sock.readyState !== 0) { closeNet(); return; }   // ya se había salido
+          hostMod.restoreRoom(backup);
+          if (joinPeer && !joinPeer.destroyed) try { joinPeer.destroy(); } catch { /* nada */ }
+          joinPeer = null;
+          playLocally(sock);
+          return;
+        } catch { /* la sala ya la ha abierto otro (o el servidor aún guarda la del anfitrión anterior) */ }
+      }
+      await nap(1200);
+    }
+    if (sock.readyState === 0) { closeNet(); sock._fail('No se pudo seguir la partida: nadie ha podido hacer de anfitrión.'); }
+  })();
+  return sock;
+}
 // salir: se cierra todo (si eras el anfitrión, la sala se acaba para los demás)
 export function closeNet() {
   for (const p of [hostPeer, joinPeer]) if (p && !p.destroyed) try { p.destroy(); } catch { /* ya cerrado */ }

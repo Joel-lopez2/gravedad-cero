@@ -102,7 +102,7 @@ function roomInfo(room) {
   return {
     t: 'room', code: room.code, state: room.state, settings: room.settings, adminId: room.adminId, endsAt: room.endsAt,
     results: room.results, score: room.score, winnerTeam: room.winnerTeam, wave: room.wave ? { n: room.wave.n, total: WAVES.list.length, won: room.wave.won } : null,
-    public: !!room.public, training: !!room.training, caps: (room.caps || []).map(c => (c.at ? [c.k] : [c.k, ...c.p.map(r2)])), startsIn: room.startsAt ? Math.max(0, room.startsAt - now()) : 0,
+    public: !!room.public, training: !!room.training, hostId: room.hostId || null, caps: (room.caps || []).map(c => (c.at ? [c.k] : [c.k, ...c.p.map(r2)])), startsIn: room.startsAt ? Math.max(0, room.startsAt - now()) : 0,
     players: [...room.players.values()].map(p => ({ id: p.id, name: p.name, weapon: p.curW || (p.loadout || {}).weapon || 'blaster', species: p.species, color: p.color, accessory: p.accessory || 'none', bot: p.bot, kills: p.kills, deaths: p.deaths, assists: p.assists || 0, team: p.team || null, gl: p.gl || 0, ...(p.al ? { al: p.al, mh: p.mh, sc: p.sc } : {}) })),
   };
 }
@@ -1064,7 +1064,7 @@ function coverSpot(room, b, target) {
 const crossV = (a, c) => [a[1] * c[2] - a[2] * c[1], a[2] * c[0] - a[0] * c[2], a[0] * c[1] - a[1] * c[0]];
 
 // ---------- conexiones ----------
-export function hostConnection(ws) {
+export function hostConnection(ws, opts = {}) {
   let room = null, me = null;
   ws.on('error', () => {});   // un paquete roto de un jugador no debe tumbar la partida
   let tokens = MSG_BURST, lastT = now(), chatty = 0, chattyT = 0;
@@ -1072,7 +1072,8 @@ export function hostConnection(ws) {
     if (m.training) {   // entrenamiento: una sala solo para ti, sin bots ni experiencia
       room = newRoom('ENTRENO'); room.training = true; rooms.set(room.code, room);
       Object.assign(room.settings, { bots: false, maxPlayers: 4, killTarget: 50, minutes: 20, caps: false });
-    } else if (MODES[m.public]) room = findPublicRoom(m.public);   // partida pública del modo elegido
+    } else if (m.resume && rooms.has(String(m.resume))) room = rooms.get(String(m.resume));   // vuelve a su sala (relevo o corte)
+    else if (MODES[m.public]) room = findPublicRoom(m.public);   // partida pública del modo elegido
     else if (m.create) {   // sala privada nueva: con el código que haya escrito quien la crea, o uno al azar que no use nadie
       let code = String(m.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
       if (code && code.length < 3) { send(ws, { t: 'error', msg: 'El código de la sala tiene que tener entre 3 y 6 letras o números.' }); return; }
@@ -1100,13 +1101,38 @@ export function hostConnection(ws) {
     if (canColor(me, m.color)) me.color = m.color;
     if (canAccessory(me, m.accessory)) me.accessory = m.accessory;
     if (isTeamMode(room)) me.team = smallerTeam(room);
+    if (typeof m.key === 'string' && /^[a-z0-9]{8,24}$/.test(m.key)) me.key = m.key;
+    if (opts.local) { me.local = true; }
+    // vuelve alguien que se había ido hace poco (o la sala viene de un relevo): recupera su sitio y sus puntos
+    const g = me.key && room.ghosts && room.ghosts.get(me.key);
+    let back = false;
+    if (g && g.until > now() && !room.players.has(g.id)) {
+      room.ghosts.delete(me.key);
+      me.id = g.id; back = true;
+      for (const k of KEEP) if (g[k] !== undefined) me[k] = g[k];
+      if (me.loadout) me.loadout = validLoadout(me.loadout);
+      if (!WEAPONS[me.curW]) me.curW = me.loadout.weapon;
+      if (room.state === 'playing') {
+        me.p = vec(g.p, 3, me.p); me.q = vec(g.q, 4, me.q); me.alive = !!g.alive; me.hp = num(g.hp, MAX_HP); me.down = !!g.down; me.spawnedAt = now();
+        me.respawnAt = me.alive || me.down ? 0 : now() + (g.respIn == null ? 1500 : g.respIn);
+      }
+    }
     room.players.set(me.id, me);
+    if (me.local) room.hostId = me.id;
+    if (room.adminKey && me.key === room.adminKey && !room.public) { room.adminId = me.id; room.adminKey = null; }
     if (!room.adminId && !room.public) room.adminId = me.id;
-    send(ws, { t: 'welcome', id: me.id });
+    send(ws, { t: 'welcome', id: me.id, back });
     if (room.training) { me.noXp = true; startMatch(room); return; }
     schedulePublicStart(room);
-    if (room.state === 'playing') { spawn(room, me); fillBots(room); }
+    if (room.state === 'playing') {
+      if (!back) spawn(room, me);
+      fillBots(room);
+    }
     bcast(room, roomInfo(room));
+    if (back && me.alive) {   // los demás lo vuelven a ver donde estaba
+      const s = JSON.stringify({ t: 'spawn', id: me.id, p: me.p.map(r2), q: me.q, w: me.curW });
+      for (const p of room.players.values()) if (!p.bot && p !== me && p.ws.readyState === 1) p.ws.send(s);
+    }
     return;
   }
 
@@ -1115,6 +1141,7 @@ export function hostConnection(ws) {
     const t0 = now(); tokens = Math.min(MSG_BURST, tokens + (t0 - lastT) / 1000 * MSG_PER_SEC); lastT = t0;
     if (tokens < 1) { if (tokens < -MSG_BURST) ws.close(1008, 'Demasiados mensajes'); tokens -= 1; return; }
     tokens -= 1;
+    if (me) me.heard = t0;   // latido: sigue conectado
     let m; try { m = JSON.parse(raw); } catch { return; }
     if (!m || typeof m !== 'object' || typeof m.t !== 'string') return;
     // cambios que se reenvían a toda la sala (aspecto, equipo, ajustes): como mucho unos pocos por segundo
@@ -1195,24 +1222,124 @@ export function hostConnection(ws) {
 
   ws.on('close', () => {
     if (!room || !me) return;
+    if (me.key && !room.training) (room.ghosts = room.ghosts || new Map()).set(me.key, ghostOf(room, me));   // por si vuelve enseguida
     room.players.delete(me.id);
     bcast(room, { t: 'left', id: me.id });
     if (!humans(room).length) { clearTimeout(room.timer); clearTimeout(room.startTimer); rooms.delete(room.code); return; }
-    if (room.adminId === me.id && !room.public) room.adminId = humans(room)[0].id;
+    if (room.adminId === me.id && !room.public) { room.adminId = humans(room)[0].id; room.adminKey = me.key || null; }
     fillBots(room);
     bcast(room, roomInfo(room));
   });
 }
 
+// ---------- relevo de anfitrión ----------
+// Cada segundo el anfitrión manda a todos una copia pequeña de la sala. Si se va, el siguiente jugador de la lista
+// abre la sala con el mismo código en su navegador y la rehace con esa copia; los demás se vuelven a conectar solos.
+// Quien vuelve (con su clave de jugador) recupera sus puntos durante GHOST_MS.
+const GHOST_MS = 30000;
+const KEEP = ['kills', 'deaths', 'assists', 'bestStreak', 'gl', 'mxp', 'mheads', 'team', 'curW', 'loadout', 'noXp'];
+function ghostOf(room, p) {
+  const g = { id: p.id, until: now() + GHOST_MS, alive: !!p.alive, p: [...p.p], q: [...p.q], hp: p.hp, down: !p.alive && !p.respawnAt && !!room.wave,
+    respIn: p.respawnAt ? Math.max(0, p.respawnAt - now()) : null };
+  for (const k of KEEP) if (p[k] !== undefined) g[k] = p[k];
+  return g;
+}
+function backupOf(room) {
+  const t = now(), W = room.wave;
+  const order = humans(room).filter(p => !p.local && p.key).map(p => p.key);
+  const admin = room.players.get(room.adminId);
+  return {
+    code: room.code, public: !!room.public, settings: room.settings, state: room.state, endsIn: Math.max(0, room.endsAt - t),
+    score: room.score, adminKey: admin && admin.key || null, order,
+    wave: W ? { n: W.n, lives: W.lives, queue: W.queue, restIn: W.rest ? Math.max(0, W.rest - t) : 0, won: W.won, overIn: W.over ? Math.max(0, W.over - t) : 0, ago: t - W.t0 } : null,
+    players: [...room.players.values()].map(p => {
+      const o = { id: p.id, name: p.name, species: p.species, color: p.color, accessory: p.accessory, level: p.level, bot: !!p.bot, ...ghostOf(room, p) };
+      delete o.until;
+      if (p.key) o.key = p.key;
+      if (p.al) o.al = p.al;
+      if (p.bot && p.ai && !p.al) o.skill = p.ai.skill;
+      return o;
+    }),
+  };
+}
+const num = (v, d = 0) => (Number.isFinite(v) ? v : d);
+const vec = (v, n, d) => (Array.isArray(v) && v.length === n && v.every(Number.isFinite) ? v.map(Number) : d);
+// el nuevo anfitrión rehace la sala con la copia que le llegó
+export function restoreRoom(b) {
+  if (!b || typeof b !== 'object' || !b.code) return;
+  const code = String(b.code).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+  const room = newRoom(code);
+  room.public = !!b.public;
+  const S = b.settings || {};
+  Object.assign(room.settings, {
+    mode: MODES[S.mode] ? S.mode : room.settings.mode, map: MAPS[S.map] ? S.map : room.settings.map,
+    difficulty: Object.hasOwn(DIFFICULTY, S.difficulty) ? S.difficulty : room.settings.difficulty,
+    bots: S.bots !== false, caps: S.caps !== false,
+    maxPlayers: Math.max(2, Math.min(12, num(S.maxPlayers, room.settings.maxPlayers))),
+    killTarget: Math.max(5, Math.min(50, num(S.killTarget, room.settings.killTarget))),
+    minutes: Math.max(2, Math.min(20, num(S.minutes, room.settings.minutes))),
+  });
+  room.adminKey = b.adminKey || null;
+  room.ghosts = new Map();
+  const playing = b.state === 'playing';
+  if (playing) {
+    room.state = 'playing';
+    room.map = buildMap(room.settings.map); room.debris = buildDebris(room.map);
+    room.endsAt = now() + Math.max(5000, num(b.endsIn, 60000));
+    resetModeState(room);   // las banderas vuelven a su base
+    if (b.score) room.score = { red: num(b.score.red), blue: num(b.score.blue) };
+    if (isCoop(room)) {
+      const w = b.wave || {}, t = now();
+      room.wave = { n: num(w.n), lives: num(w.lives, WAVES.lives), queue: Array.isArray(w.queue) ? w.queue.filter(k => ALIENS[k]) : [],
+        rest: w.restIn ? t + w.restIn : 0, nextAt: 0, won: !!w.won, over: w.overIn ? t + w.overIn : 0, t0: t - num(w.ago) };
+    }
+    resetHazards(room); resetCaps(room);
+  } else room.map = buildMap(room.settings.map);
+  let maxId = 0;
+  for (const o of Array.isArray(b.players) ? b.players : []) {
+    const id = Math.floor(num(o.id)); if (!id) continue;
+    maxId = Math.max(maxId, id);
+    const keep = {}; for (const k of KEEP) if (o[k] !== undefined) keep[k] = o[k];
+    if (keep.loadout) keep.loadout = validLoadout(keep.loadout);
+    if (keep.curW && !WEAPONS[keep.curW]) delete keep.curW;
+    if (!o.bot) {   // personas: esperan a que vuelvan a conectarse
+      if (o.key) room.ghosts.set(String(o.key), { ...o, ...keep, until: now() + GHOST_MS });
+      continue;
+    }
+    if (!playing) continue;   // en la sala de espera no hay bots
+    let p;
+    if (o.al && ALIENS[o.al]) { const save = nextId; nextId = id; p = addAlien(room, o.al); nextId = save; }
+    else {
+      p = makePlayer({ id, bot: true, name: cleanName(o.name), species: SPECIES.includes(o.species) ? o.species : 'astro', color: COLORS.includes(o.color) ? o.color : COLORS[0],
+        accessory: ACCESSORIES.includes(o.accessory) ? o.accessory : 'none',
+        ai: { target: null, wander: null, strafe: Math.random() < 0.5 ? 1 : -1, think: 0, burst: 0, skill: num(o.skill, 0.85) } });
+      room.players.set(id, p);
+    }
+    Object.assign(p, keep);
+    p.p = vec(o.p, 3, [0, 0, 0]); p.q = vec(o.q, 4, [0, 0, 0, 1]); p.alive = !!o.alive; p.hp = num(o.hp, p.mh || MAX_HP); p.spawnedAt = now();
+    p.respawnAt = o.alive ? 0 : now() + (o.respIn == null ? 2500 : o.respIn);
+    if (p.al && !p.alive) p.goneAt = now() + 500;
+  }
+  nextId = Math.max(nextId, maxId + 1);
+  rooms.set(code, room);
+}
+
 // ---------- bucle ----------
-let snapAcc = 0, loop = null;
+let snapAcc = 0, loop = null, bkAcc = 0;
 export function startHostLoop() {
   if (loop) return;
   loop = setInterval(() => {
   const t = now();
   snapAcc += TICK;
   const doSnap = snapAcc >= 0.05; if (doSnap) snapAcc = 0;
+  bkAcc += TICK;
+  if (bkAcc >= 1) {   // copia de la sala para el relevo
+    bkAcc = 0;
+    for (const room of rooms.values()) if (!room.training && humans(room).length > 1) bcast(room, { t: 'bk', b: backupOf(room) });
+  }
   for (const room of rooms.values()) {
+    // quien lleva 8 s sin dar señales (pestaña cerrada de golpe, sin red) se da por ido: así se guarda su sitio por si vuelve
+    for (const p of [...room.players.values()]) if (!p.bot && !p.local && p.heard && t - p.heard > 8000 && p.ws.readyState === 1) p.ws.close();
     if (room.state !== 'playing') continue;
     for (const p of room.players.values()) {
       if (!p.alive && p.respawnAt && !(p.ai && p.ai.dummy) && t >= p.respawnAt) { p.respawnAt = 0; spawn(room, p); }

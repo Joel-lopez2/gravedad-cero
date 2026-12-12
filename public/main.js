@@ -9,7 +9,7 @@ import {
   buildMap, buildDebris, FLOOR_Y, FLOOR_R, HAZ, GEYSER, geyserOn, devilPos, spinRing, throughRing, pushOut, nearestSurface, segSphere, segAsteroids, mulberry32, streakBuff, HEAD, BODY, AIM_MAGNET, XP, CAPS, DIFFICULTY,
 } from './shared.js';
 import * as S from './sfx.js';
-import { openSocket, closeNet } from './net.js';
+import { openSocket, closeNet, resumeSocket, roomPeer } from './net.js';
 import { SUPABASE } from './config.js';
 import { buildSpace, rockyPlanet } from './space.js';
 import { buildCharacter, buildBlaster, buildSniper, buildShotgun, buildArmFor, cloneCharMat, applyDetail, SPECIES_GROUPS, CHAR_MODELS } from './characters.js';
@@ -1974,23 +1974,64 @@ function connect() {
   if (kind.create && kind.code.length < 3) { $('joinError').textContent = 'El código de la sala tiene que tener entre 3 y 6 letras o números.'; return; }
   if (!kind.training && !kind.public && !kind.create && !kind.room) { $('joinError').textContent = 'Escribe el código de la sala.'; return; }
   $('joinError').textContent = kind.training ? '' : kind.public ? 'Buscando partida…' : kind.create ? 'Abriendo la sala…' : 'Conectando con la sala…';
-  ws = openSocket(kind);
+  lastBk = null;
+  useSocket(openSocket(kind), kind.training ? { training: true } : kind.public ? { public: kind.public } : kind.create ? { create: true, code: kind.code } : { room: kind.room, mustExist: true });
+}
+// ---------- relevo de anfitrión: cada jugador tiene una clave para que el anfitrión lo reconozca si vuelve ----------
+const pilotKey = (() => {
+  let k = null; try { k = sessionStorage.getItem('gc-clave'); } catch { /* sin almacenamiento */ }
+  if (!k || !/^[a-z0-9]{8,24}$/.test(k)) { k = Array.from({ length: 16 }, () => 'abcdefghijkmnpqrstuvwxyz23456789'[Math.floor(Math.random() * 32)]).join(''); try { sessionStorage.setItem('gc-clave', k); } catch { /* nada */ } }
+  return k;
+})();
+let lastBk = null, resuming = null, heardAt = 0;
+// latido: cada 2 s se avisa al anfitrión de que sigues aquí; si él lleva 5 s sin mandar nada (cerró la pestaña de golpe), se da por ido
+setInterval(() => {
+  if (!ws || ws.readyState !== 1 || !room || room.training || !me.id) return;
+  sendMsg({ t: 'hb' });
+  if (room.hostId !== me.id && lastBk && performance.now() - heardAt > 5000) ws.close();
+}, 2000);   // última copia de la sala que mandó el anfitrión y relevo en marcha
+function netNote(text) { $('netNote').hidden = !text; if (text) $('netNoteTxt').textContent = text; }
+function useSocket(sock, how) {
+  ws = sock;
   ws.onopen = async () => {
-    $('joinError').textContent = '';
+    if (!resuming) $('joinError').textContent = '';
     await Promise.race([accountReady, new Promise(r => setTimeout(r, 4000))]);
-    if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'join', level: playerLevel(), loadout: me.loadout, name: publicName(),
-      ...(kind.training ? { training: true } : kind.public ? { public: kind.public } : kind.create ? { create: true, code: kind.code } : { room: kind.room, mustExist: true }),
-      species: me.species, color: me.color, accessory: me.accessory }));
+    if (ws === sock && ws.readyState === 1) ws.send(JSON.stringify({ t: 'join', level: playerLevel(), loadout: me.loadout, name: publicName(), key: pilotKey,
+      ...how, species: me.species, color: me.color, accessory: me.accessory }));
   };
-  ws.onmessage = e => onMsg(JSON.parse(e.data));
-  ws.onclose = () => { endTut(); syncCaps([]); if (leaving) { leaving = false; return; } if (me.id) { $('joinError').textContent = 'Se ha cortado la conexión con la sala: puede que el anfitrión haya salido.'; } me.id = null; room = null; ws = null; closeNet(); renderScreens(); };
-  ws.onerror = msg => { $('joinError').textContent = typeof msg === 'string' ? msg : 'No se pudo conectar con la sala.'; };
+  ws.onmessage = e => { heardAt = performance.now(); onMsg(JSON.parse(e.data)); };
+  ws.onerror = msg => { if (!resuming) $('joinError').textContent = typeof msg === 'string' ? msg : 'No se pudo conectar con la sala.'; };
+  ws.onclose = () => {
+    if (ws !== sock) return;
+    if (leaving) { leaving = false; resuming = null; netNote(''); return; }
+    // se ha ido el anfitrión (o se te ha cortado a ti): se intenta seguir la partida
+    if (lastBk && room && !room.training && me.id && roomPeer() && !(resuming && resuming.failed)) { startResume(); return; }
+    lostRoom(resuming ? 'No se pudo seguir la partida: el nuevo anfitrión no responde.' : null);
+  };
+}
+function startResume() {
+  const b = lastBk, i = b.order.indexOf(pilotKey);
+  const first = !resuming;
+  resuming = { at: performance.now(), wasHost: room && room.hostId === me.id };
+  netNote(first ? 'Se ha perdido la conexión con el anfitrión. Volviendo a la partida…' : 'Se ha vuelto a cortar. Reconectando…');
+  const sock = resumeSocket(roomPeer(), b, i < 0 ? 15000 : i * 6000);
+  useSocket(sock, { resume: b.code, ...(b.public ? { public: b.settings.mode } : { room: b.code }) });
+  sock.onerror = () => {};
+  const old = sock.onclose;
+  sock.onclose = () => { if (sock.readyState === 3 && resuming && !resuming.ok) resuming.failed = true; old(); };
+}
+function lostRoom(msg) {
+  resuming = null; netNote('');
+  endTut(); syncCaps([]);
+  if (me.id) $('joinError').textContent = msg || 'Se ha cortado la conexión con la sala: puede que el anfitrión haya salido.';
+  me.id = null; room = null; ws = null; lastBk = null; closeNet(); renderScreens();
 }
 const sendMsg = o => ws && ws.readyState === 1 && ws.send(JSON.stringify(o));
 
 function onMsg(m) {
   switch (m.t) {
     case 'welcome': me.id = m.id; break;
+    case 'bk': lastBk = m.b && Array.isArray(m.b.order) ? m.b : lastBk; break;   // copia para el relevo
     case 'xpg': gainXp(m.n, m.why); break;   // "+100 Derribo" (lo decide el servidor)
     case 'xp': onMatchXp(m); break;
     case 'error': $('joinError').textContent = m.msg; ws.close(); break;
@@ -2035,6 +2076,12 @@ function onRoom(m) {
   }
   if (m.adminId !== me.id || m.settings.map === wantedMap) wantedMap = null;
   room = m;
+  if (resuming && !resuming.ok) {   // relevo terminado: ya estás en la sala del nuevo anfitrión
+    resuming.ok = true; netNote('');
+    const h = m.players.find(p => p.id === m.hostId);
+    showBanner('Partida recuperada', m.hostId === me.id ? 'Ahora el anfitrión eres tú' : h ? `Ahora el anfitrión es ${h.name}` : '', true);
+    setTimeout(() => { if (resuming && resuming.ok) resuming = null; }, 3000);
+  }
   syncCaps(m.state === 'playing' ? m.caps : []);
   syncMap();
   if (m.state === 'lobby' || m.state === 'ended') modeState = m.score && MODES[m.settings.mode]?.team && !MODES[m.settings.mode].coop ? { s: [Math.floor(m.score.red), Math.floor(m.score.blue)] } : null;
@@ -5012,7 +5059,7 @@ $('leaveBtn').addEventListener('click', () => {
   resetLeave(); leaveMatch();
 });
 function leaveMatch() {
-  leaving = true; sceneHidden = false; endTut(); syncCaps([]);
+  leaving = true; sceneHidden = false; endTut(); syncCaps([]); lastBk = null; resuming = null; netNote('');
   if (ws) ws.close();   // el anfitrión te quita de la sala; si eras tú el anfitrión, la sala se cierra
   closeNet();
   ws = null; me.id = null; room = null; me.alive = false; me.grab = null;
