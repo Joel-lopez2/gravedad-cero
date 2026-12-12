@@ -1064,3 +1064,39 @@ body.touch #tut { z-index: 13; }
 #netNote .spin { width: 16px; height: 16px; border: 2px solid rgba(255, 255, 255, .25); border-top-color: var(--ion); border-radius: 50%; animation: netSpin .8s linear infinite; flex: none; }
 @keyframes netSpin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { #netNote .spin { animation-duration: 2.4s; } }
+
+/* ---------- chat rápido y repetición ---------- */
+#chatWheel { position: fixed; left: 50%; bottom: 150px; transform: translateX(-50%); display: grid; grid-template-columns: repeat(3, auto); gap: 6px; padding: 8px; z-index: 30; }
+#chatWheel[hidden] { display: none; }
+#chatWheel button { display: flex; align-items: center; gap: 8px; min-width: 130px; padding: 9px 10px; background: rgba(4, 8, 20, .7); border: 1px solid rgba(159, 179, 214, .3); color: #fff; font: 600 14px var(--hudtext); cursor: pointer; text-align: left; }
+#chatWheel button:hover, #chatWheel button:focus-visible { border-color: var(--ion); outline: none; }
+#chatWheel kbd { font: 400 11px var(--hud); color: var(--muted); }
+#feed li.qc { color: #dff6ff; font-style: italic; }
+.tb.chat { width: 48px; height: 48px; right: 20px; bottom: 258px; font-size: 11px; }
+#replayTag { position: fixed; left: 50%; bottom: 40px; transform: translateX(-50%); z-index: 40; display: grid; gap: 2px; padding: 10px 18px; color: #fff; font: 400 16px var(--display); cursor: pointer; text-align: center; border: 0; }
+#replayTag small { font: 500 12px var(--body); color: var(--muted); }
+#replayTag[hidden] { display: none; }
+
+/* ---------- modo espectador ---------- */
+#watchTag { display: none; position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 30; padding: 10px 18px; text-align: center; color: #fff; }
+#watchTag b { display: block; font: 400 17px var(--display); }
+#watchTag small { font: 500 12px var(--body); color: var(--muted); }
+body.watching #hud:not([hidden]) ~ #watchTag { display: grid; gap: 2px; }
+body.watching #vitals, body.watching #weapon, body.watching #special, body.watching #fuelBox, body.watching #crosshair,
+body.watching #death, body.watching #grabHint, body.watching #lockHint, body.watching #edgeWarn, body.watching #tBtns, body.watching #legend, body.watching #xpChip { display: none !important; }
+#watchBtn { margin-top: 8px; width: 100%; }
+#watchBtn[hidden] { display: none; }
+
+/* ---------- logros (Perfil) ---------- */
+.achN { font: 500 12px var(--body); color: var(--muted); margin-left: 6px; }
+.pfAch { list-style: none; margin: 0 0 14px; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+.pfAch li { display: grid; grid-template-columns: 38px 1fr; grid-template-rows: auto auto; column-gap: 9px; align-items: center; padding: 8px 9px; background: rgba(4, 8, 20, .45); border: 1px solid rgba(159, 179, 214, .14); }
+.pfAch .achIco { grid-row: span 2; width: 38px; height: 38px; display: grid; place-items: center; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); background: #2a3044; }
+.pfAch .achIco svg { width: 20px; height: 20px; fill: #6b7488; }
+.pfAch b { font: 400 13px var(--display); color: var(--muted); line-height: 1.15; }
+.pfAch small { font-size: 11px; color: #7f889c; line-height: 1.25; }
+.pfAch li.got { border-color: rgba(255, 200, 90, .45); background: linear-gradient(180deg, rgba(255, 190, 70, .12), rgba(4, 8, 20, .5)); }
+.pfAch li.got .achIco { background: linear-gradient(160deg, #ffe08a, #e8a12e 60%, #a8620f); }
+.pfAch li.got .achIco svg { fill: #3a2300; }
+.pfAch li.got b { color: #ffe3a0; }
+.pfAch li.got small { color: var(--muted); }

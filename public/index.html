@@ -122,6 +122,7 @@
         <button id="playBtn" class="play" type="button">Jugar</button>
         <p id="playHint"></p>
         <p id="joinError" class="error" role="alert"></p>
+        <button type="button" id="watchBtn" class="setBtn" hidden>Mirar la partida</button>
       </div>
     </div>
 
@@ -146,6 +147,8 @@
         <div class="xpBar big"><span id="pfXpFill"></span></div>
         <h3 class="pfSub">Retos de hoy</h3>
         <ul id="pfDaily" class="pfDaily"></ul>
+        <h3 class="pfSub">Logros <small id="pfAchN" class="achN"></small></h3>
+        <ul id="pfAch" class="pfAch"></ul>
         <h3 class="pfSub">Estadísticas</h3>
         <dl id="pfStats" class="pfStats"></dl>
         <h3 class="pfSub">Próximos desbloqueos</h3>
@@ -168,6 +171,8 @@
         <button type="button" class="slot" data-cat="species" aria-pressed="true"><span class="sthumb"><img alt="" hidden></span><span class="stext"><small>Especie</small><b></b></span></button>
         <button type="button" class="slot" data-cat="acc" aria-pressed="false"><span class="sthumb"><img alt="" hidden></span><span class="stext"><small>Accesorio</small><b></b></span></button>
         <button type="button" class="slot" data-cat="color" aria-pressed="false"><span class="sthumb swatch"></span><span class="stext"><small>Traje</small><b></b></span></button>
+        <button type="button" class="slot" data-cat="skin" aria-pressed="false"><span class="sthumb swatch"></span><span class="stext"><small>Aspecto del arma</small><b></b></span></button>
+        <button type="button" class="slot" data-cat="trail" aria-pressed="false"><span class="sthumb swatch"></span><span class="stext"><small>Estela del turbo</small><b></b></span></button>
         <button type="button" class="slot" data-cat="weapon" aria-pressed="false"><span class="sthumb gear" data-icon="weapon"></span><span class="stext"><small>Arma</small><b></b></span></button>
         <button type="button" class="slot" data-cat="ability" aria-pressed="false"><span class="sthumb gear" data-icon="ability"></span><span class="stext"><small>Habilidad (V)</small><b></b></span></button>
       </nav>
@@ -278,6 +283,7 @@
         <button type="button" class="tb reload" data-act="reload" data-mode="tap" aria-label="Recargar">Recargar</button>
         <button type="button" class="tb swap" data-act="swap" data-mode="tap" aria-label="Armería: cambiar de arma">Armería</button>
         <button type="button" class="tb emote" data-act="emote" data-mode="tap" aria-label="Gestos">Gestos</button>
+        <button type="button" class="tb chat" data-act="chat" data-mode="tap" aria-label="Chat rápido">Chat</button>
         <button type="button" class="tb rollL" data-act="rollL" data-mode="hold" aria-label="Girar a la izquierda">&#10226;</button>
         <button type="button" class="tb rollR" data-act="rollR" data-mode="hold" aria-label="Girar a la derecha">&#10227;</button>
       </div>
@@ -290,6 +296,11 @@
   <!-- Resultados: consola de la nave, con el podio 3D a la izquierda -->
   <!-- relevo de anfitrión: aviso mientras se vuelve a conectar -->
   <div id="netNote" class="hpanel" role="status" hidden><span class="spin" aria-hidden="true"></span><span id="netNoteTxt"></span></div>
+  <!-- espectador: a quién estás mirando -->
+  <div id="watchTag" class="hpanel"><b id="watchWho"></b><small>Clic: siguiente piloto · Espacio: vista general · Esc: salir</small></div>
+  <!-- chat rápido y repetición del derribo final -->
+  <div id="chatWheel" class="hpanel qWheel" role="menu" aria-label="Chat rápido" hidden></div>
+  <button type="button" id="replayTag" class="hpanel" hidden>Repetición del derribo final <small>Toca o pulsa espacio para saltar</small></button>
   <!-- gestos: en partida y en el podio final -->
   <div id="emoteWheel" class="hpanel" role="menu" aria-label="Gestos" hidden></div>
   <section id="results" hidden>

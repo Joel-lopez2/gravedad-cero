@@ -424,6 +424,12 @@ function accessory(acc, torsoP, headP, color) {
       headP.add(g.cone(0.045, 0.12, 6), 'hard', '#e8b93a', [Math.cos(a) * 0.19, 0.63, Math.sin(a) * 0.19]);
     }
     headP.add(g.sph, 'glow', lit('#ff5c7a', 1.8), [0, 0.54, 0.2], [0, 0, 0], [0.03, 0.03, 0.02]);
+  } else if (acc === 'goggles') {   // gafas de piloto sobre la frente del casco
+    headP.add(g.tor(0.37, 0.028, 28), 'soft', '#2a2f45', [0, 0.3, 0], [Math.PI / 2, 0, 0]);
+    for (const s of [-1, 1]) {
+      headP.add(g.cyl(0.1, 0.1, 0.07, 20), 'hard', '#c9a45a', [0.13 * s, 0.33, 0.33], [Math.PI / 2 - 0.35, 0, 0]);
+      headP.add(g.cyl(0.078, 0.078, 0.02, 20), 'glow', lit('#7ff3ff', 1.4), [0.13 * s, 0.343, 0.365], [Math.PI / 2 - 0.35, 0, 0]);
+    }
   }
 }
 

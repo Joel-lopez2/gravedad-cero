@@ -5,7 +5,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
-  PLAYER_R, MAX_HP, RESPAWN_MS, BLASTER, CHARGE, MOVE, WEAPONS, ABILITIES, validLoadout, UNLOCKS, colorLevel, levelFromXp, xpForLevel, SPECIES, SPECIES_NAMES, COLORS, MAPS, MODES, TEAMS, WAVES, GUN_ORDER, modeGoal,
+  PLAYER_R, MAX_HP, RESPAWN_MS, BLASTER, CHARGE, MOVE, WEAPONS, ABILITIES, validLoadout, UNLOCKS, SKINS, TRAILS, colorLevel, levelFromXp, xpForLevel, SPECIES, SPECIES_NAMES, COLORS, MAPS, MODES, TEAMS, WAVES, GUN_ORDER, QUICK_CHAT, modeGoal,
   buildMap, buildDebris, FLOOR_Y, FLOOR_R, HAZ, GEYSER, geyserOn, devilPos, spinRing, throughRing, pushOut, nearestSurface, segSphere, segAsteroids, mulberry32, streakBuff, HEAD, BODY, AIM_MAGNET, XP, CAPS, DIFFICULTY,
 } from './shared.js';
 import * as S from './sfx.js';
@@ -16,9 +16,9 @@ import { buildCharacter, buildBlaster, buildSniper, buildShotgun, buildArmFor, c
 import { buildAlien, animateAlien, isAlien } from './alien-weapons.js';
 
 const $ = id => document.getElementById(id);
-const ACC_OK = ['none', 'cape', 'hat', 'crown'];
-const ACC_NAMES = { none: 'Ninguno', cape: 'Capa', hat: 'Chistera', crown: 'Corona' };
-const ACC_WITH = { none: 'Sin accesorio', cape: 'Con capa', hat: 'Con chistera', crown: 'Con corona' };
+const ACC_OK = ['none', 'cape', 'hat', 'crown', 'goggles'];
+const ACC_NAMES = { none: 'Ninguno', cape: 'Capa', hat: 'Chistera', crown: 'Corona', goggles: 'Gafas de piloto' };
+const ACC_WITH = { none: 'Sin accesorio', cape: 'Con capa', hat: 'Con chistera', crown: 'Con corona', goggles: 'Con gafas' };
 const COLOR_NAMES = { '#FFB347': 'Naranja', '#FF5C7A': 'Coral', '#6FF3FF': 'Hielo', '#9B8CFF': 'Lavanda', '#7BE08A': 'Menta', '#FFE066': 'Limón',
   '#FF8FD0': 'Chicle', '#5BA8FF': 'Cielo', '#F2F4F8': 'Nieve', '#FF7A3C': 'Fuego', '#3DDCB0': 'Turquesa', '#C9A0FF': 'Lila' };
 
@@ -32,7 +32,7 @@ const ACTIONS = [
   ['grab', 'Agarrarse', ['KeyF', '']], ['charge', 'Lanzar carga', ['KeyV', '']], ['reload', 'Recargar', ['KeyR', '']],
   ['aim', 'Apuntar (teclado)', ['KeyZ', '']], ['board', 'Clasificación', ['Tab', '']], ['shoulder', 'Cambiar de hombro', ['KeyX', '']],
   ['view', 'Primera / tercera persona', ['KeyT', '']], ['mute', 'Silenciar', ['KeyM', '']], ['help', 'Ver u ocultar las teclas', ['KeyH', '']],
-  ['fire', 'Disparar (teclado)', ['KeyJ', '']], ['emote', 'Gestos', ['KeyG', '']],
+  ['fire', 'Disparar (teclado)', ['KeyJ', '']], ['emote', 'Gestos', ['KeyG', '']], ['chat', 'Chat rápido', ['KeyB', '']],
 ];
 const DEFAULT_SETTINGS = {
   // controles
@@ -1922,7 +1922,11 @@ function animateAvatar(av, dt, thrust, alive, x = {}) {
   });
   if (av.gun && av.gun.userData.tpl) animateAlien(av.gun.userData.tpl, game.time, av.fireT ? (now - av.fireT) / 1000 : 9);
   const t = game.time;
+  paintGun(av, av.skin); tickGalaxy(av);
+  const fm = trailMat(av.trail || 'none');
+  trailSparks(av, av.trail, !!x.sprint, thrust);
   for (const f of av.flames) {
+    if (f.material !== fm) f.material = fm;
     const k = thrust > 0.5 ? (x.sprint ? 1.35 : 1) : 0.15;
     f.scale.set(1, k * (0.85 + Math.sin(t * 40 + f.id) * 0.15), 1);
     f.visible = alive;
@@ -1968,6 +1972,7 @@ let leaving = false;
 // conexión con la sala por PeerJS (net.js): quien crea la sala hace de servidor en su navegador
 function connect() {
   const clean = v => v.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+  if (joinHow === 'watch') { const code = clean($('roomIn').value); $('joinError').textContent = 'Conectando para mirar…'; lastBk = null; useSocket(openSocket({ room: code }), { room: code, mustExist: true, watch: true }); return; }
   const kind = joinHow === 'training' ? { training: true } : playKind === 'public' ? { public: publicMode }
     : joinHow === 'create' ? { create: true, code: clean($('newCodeIn').value) || randomCode() }
     : { room: clean($('roomIn').value) };
@@ -1997,7 +2002,7 @@ function useSocket(sock, how) {
     if (!resuming) $('joinError').textContent = '';
     await Promise.race([accountReady, new Promise(r => setTimeout(r, 4000))]);
     if (ws === sock && ws.readyState === 1) ws.send(JSON.stringify({ t: 'join', level: playerLevel(), loadout: me.loadout, name: publicName(), key: pilotKey,
-      ...how, species: me.species, color: me.color, accessory: me.accessory }));
+      ...how, species: me.species, color: me.color, accessory: me.accessory, skin: me.skin, trail: me.trail }));
   };
   ws.onmessage = e => { heardAt = performance.now(); onMsg(JSON.parse(e.data)); };
   ws.onerror = msg => { if (!resuming) $('joinError').textContent = typeof msg === 'string' ? msg : 'No se pudo conectar con la sala.'; };
@@ -2015,7 +2020,7 @@ function startResume() {
   resuming = { at: performance.now(), wasHost: room && room.hostId === me.id };
   netNote(first ? 'Se ha perdido la conexión con el anfitrión. Volviendo a la partida…' : 'Se ha vuelto a cortar. Reconectando…');
   const sock = resumeSocket(roomPeer(), b, i < 0 ? 15000 : i * 6000);
-  useSocket(sock, { resume: b.code, ...(b.public ? { public: b.settings.mode } : { room: b.code }) });
+  useSocket(sock, { resume: b.code, ...(b.public ? { public: b.settings.mode } : { room: b.code }), ...(me.watch ? { watch: true } : {}) });
   sock.onerror = () => {};
   const old = sock.onclose;
   sock.onclose = () => { if (sock.readyState === 3 && resuming && !resuming.ok) resuming.failed = true; old(); };
@@ -2030,11 +2035,11 @@ const sendMsg = o => ws && ws.readyState === 1 && ws.send(JSON.stringify(o));
 
 function onMsg(m) {
   switch (m.t) {
-    case 'welcome': me.id = m.id; break;
+    case 'welcome': me.id = m.id; me.watch = !!m.watch; watchId = null; watchFree = false; document.body.classList.toggle('watching', me.watch); break;
     case 'bk': lastBk = m.b && Array.isArray(m.b.order) ? m.b : lastBk; break;   // copia para el relevo
     case 'xpg': gainXp(m.n, m.why); break;   // "+100 Derribo" (lo decide el servidor)
     case 'xp': onMatchXp(m); break;
-    case 'error': $('joinError').textContent = m.msg; ws.close(); break;
+    case 'error': $('joinError').textContent = m.msg; $('watchBtn').hidden = !m.full; ws.close(); break;
     case 'room': onRoom(m); break;
     case 'spawn': onSpawn(m); break;
     case 'left': { const o = others.get(m.id); if (o) { disposeAvatar(o.av); others.delete(m.id); } break; }
@@ -2044,6 +2049,8 @@ function onMsg(m) {
     case 'stick': onStick(m); break;
     case 'boom': onBoom(m); break;
     case 'emote': onEmote(m); break;
+    case 'qc': onQuickChat(m); break;
+    case 'replay': onReplay(m); break;
     case 'wpn': { if (m.id === me.id) { if (isGun()) forceWeapon(m.w); break; } const o = others.get(m.id); if (o) { o.info.weapon = m.w; setGunLook(o.av, m.w); } break; }
     case 'hole': onHole(m); break;
     case 'cap': onCap(m); break;
@@ -2053,7 +2060,13 @@ function onMsg(m) {
     case 'kill': onKill(m); break;
     case 'flag': onFlag(m); break;
     case 'hz': onHazard(m); break;
-    case 'abil': { const av = m.id === me.id ? me.avatar : others.get(m.id)?.av; if (av) av.shieldUntil = performance.now() + m.ms; if (m.id === me.id) showBanner('Escudo activado', 'Absorbe daño unos segundos'); break; }
+    case 'abil': {
+      const av = m.id === me.id ? me.avatar : others.get(m.id)?.av, o = others.get(m.id);
+      if (m.k === 'hook') { if (av && m.id !== me.id) { av.hookP = new THREE.Vector3(...m.p); av.hookUntil = performance.now() + m.ms; S.play('push', ...spatial(av.root.position, 80)); } break; }
+      if (m.k === 'dash') { if (m.id !== me.id) { const from = new THREE.Vector3(...m.from); dashFx(from, o?.info?.color); S.play('spawn', ...spatial(from, 90)); } break; }
+      if (av) av.shieldUntil = performance.now() + m.ms; if (m.id === me.id) showBanner('Escudo activado', 'Absorbe daño unos segundos'); break;
+    }
+    case 'mine': onMine(m); break;
     case 'pos': if (me.alive) { me.pos.set(...m.p); me.vel.set(0, 0, 0); lastGoodPos.copy(me.pos); } break;   // el servidor corrige un movimiento imposible
     case 'wave': onWave(m); break;
     case 'push':
@@ -2094,6 +2107,7 @@ function onRoom(m) {
       const av = makeAvatar(p.species, p.color, p.name, p.accessory); av.root.visible = false; av.root.scale.setScalar(p.sc || 1);
       others.set(p.id, { av, buf: [], hp: MAX_HP, alive: false, thrust: 0, grab: 0, info: p });
     } else o.info = p;
+    const oo = others.get(p.id); oo.av.skin = p.skin; oo.av.trail = p.trail;
   }
   for (const [id, o] of others) if (!m.players.some(p => p.id === id)) { disposeAvatar(o.av); others.delete(id); }
   const mine = m.players.find(p => p.id === me.id);
@@ -2103,6 +2117,7 @@ function onRoom(m) {
     setGunLook(me.avatar, me.curW);
     me.avatar.root.visible = me.alive;
   }
+  if (mine && me.avatar) { me.avatar.skin = mine.skin; me.avatar.trail = mine.trail; }
   if (m.state === 'lobby') {
     me.curW = me.loadout.weapon;
     me.alive = false;
@@ -2112,7 +2127,8 @@ function onRoom(m) {
     shots.clear();
     releasePointer();
   }
-  if (m.state === 'playing' && prev !== 'playing') { resetMatchXp(); $('rXp').hidden = true; showMatchLoader(); }
+  if (m.state !== 'playing' || prev !== 'playing') clearMines();
+  if (m.state === 'playing' && prev !== 'playing') { resetMatchXp(); matchFlags = 0; $('rXp').hidden = true; showMatchLoader(); }
   if (m.state === 'lobby' && prev !== 'lobby') setTimeout(showLevelUp, 400);
   if (m.state === 'playing' && matchLoading) renderLoaderPlayers();
   if (m.state === 'ended' && prev !== 'ended') {
@@ -2132,7 +2148,7 @@ function onSpawn(m) {
   if (m.id === me.id) {
     me.pos.set(...m.p); me.quat.set(...m.q); me.vel.set(0, 0, 0);
     if (isGun() && m.w && WEAPONS[m.w]) me.curW = m.w;   // carrera de armas: sales con la que te toca
-    me.alive = true; me.dmgUntil = 0; me.hp = MAX_HP; me.streak = 0; me.fuel = 1; me.ammoBy = {}; me.reloadBy = {}; sendMsg({ t: 'wpn', w: me.curW }); me.ammo = WEAPONS[me.curW].ammo; me.reloadUntil = 0; setGunLook(me.avatar, me.curW); me.grab = null; me.killedBy = null; me.killerId = null; me.stunUntil = 0;
+    me.alive = true; me.dmgUntil = 0; me.hp = MAX_HP; me.streak = 0; me.hook = null; me.fuel = 1; me.ammoBy = {}; me.reloadBy = {}; sendMsg({ t: 'wpn', w: me.curW }); me.ammo = WEAPONS[me.curW].ammo; me.reloadUntil = 0; setGunLook(me.avatar, me.curW); me.grab = null; me.killedBy = null; me.killerId = null; me.stunUntil = 0;
     camQuat.copy(me.quat); if (me.avatar) me.avatar.shieldUntil = performance.now() + 1500;
     if (me.avatar) me.avatar.root.visible = true;
     S.play('spawn');
@@ -2358,10 +2374,10 @@ function makeGrenade() {
 const chargeMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ff7a3c').multiplyScalar(1.7), toneMapped: false });
 const lastPellet = {};   // la escopeta manda 8 perdigones: un solo sonido
 function onShot(m) {
-  const shooter = m.by === me.id ? { color: me.color } : (others.get(m.by)?.info || { color: '#ffffff' });
+  const shooter = m.by === me.id ? { color: me.color, skin: me.avatar?.skin } : (others.get(m.by)?.info || { color: '#ffffff' });
   const d = new THREE.Vector3(...m.d), o = new THREE.Vector3(...m.o);
   let mesh;
-  if (m.k === 'b') mesh = makeBolt(shooter.color, d, m.w);
+  if (m.k === 'b') mesh = makeBolt(shotColor(shooter), d, m.w);
   else mesh = makeGrenade();
   mesh.position.copy(o); game.scene.add(mesh);
   const shooterAv = m.by === me.id ? me.avatar : others.get(m.by)?.av;
@@ -2481,6 +2497,7 @@ game.update(dt => {
   }
 }, 40);
 function onBoom(m) {
+  if (mines.has(m.id)) dropMineVisual(m.id);
   for (const [id, s] of shots) if (s.kind === 'c' && s.mesh.position.distanceTo(new THREE.Vector3(...m.at)) < 3) { removeShotVisual(s); shots.delete(id); }
   const at = new THREE.Vector3(...m.at);
   if (m.w === 'singularity') {   // el agujero negro revienta: energía violeta en vez de fuego
@@ -2542,6 +2559,7 @@ function onKill(m) {
     if (m.head) dailyProgress('heads', 1); if (m.ks) dailyProgress('streak', m.ks, true);
   }
   if (m.as && m.as.includes(me.id)) dailyProgress('assists', 1);
+  achKill(m);
   if (m.k === me.id && m.v !== me.id) {
     me.streak = m.ks || 0; me.shield = m.sh || 0;
     S.play('kill');
@@ -2583,12 +2601,15 @@ addEventListener('keydown', e => {
     if (is('sprint') && settings.sprintMode === 'toggle') sprintLatch = !sprintLatch;
     if (is('aim') && aimToggles()) aimLatch = !aimLatch;
     if (is('fire')) tryFire(performance.now());
-    if (is('emote')) toggleEmotes();
+    if (is('emote')) { toggleChat(false); toggleEmotes(); }
+    else if (is('chat')) toggleChat();
     else if (emoteOpen() && /^(Digit|Numpad)[1-4]$/.test(e.code)) doEmote(EMOTES[+e.code.slice(-1) - 1][0]);
+    else if (chatOpen() && /^(Digit|Numpad)[1-6]$/.test(e.code)) doChat(+e.code.slice(-1) - 1);
   }
   if (is('up') && me.grab) { e.preventDefault(); pushOff(); }
   if (['Space', 'ArrowUp', 'ArrowDown', 'Tab'].includes(e.code) && room && room.state === 'playing') e.preventDefault();
 });
+addEventListener('keydown', e => { if (me.watch && room && room.state === 'playing' && e.code === 'Space') { e.preventDefault(); watchFree = !watchFree; } });
 addEventListener('keyup', e => { keys.delete(e.code); if (bound('board', e.code)) $('board').hidden = true; });
 addEventListener('blur', () => { keys.clear(); fireHeld = false; fireLatch = false; });
 document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement) fireLatch = false; });
@@ -2606,6 +2627,7 @@ function lockPointer() {
   try { const p = canvas.requestPointerLock({ unadjustedMovement: true }); if (p && p.catch) p.catch(fallback); } catch { fallback(); }
 }
 canvas.addEventListener('mousedown', e => {
+  if (me.watch && room && room.state === 'playing') { watchFree = false; watchId = nextWatch(e.button === 2 ? -1 : 1); return; }   // espectador: siguiente piloto
   if (!room || room.state !== 'playing' || touchMode) return;   // en táctil se dispara con su botón
   if (!controlling()) {
     lockPointer();
@@ -2706,7 +2728,8 @@ function nudgeSpin(dir) { spin.touched = true; spin.vel = dir * 4.5; }
       else if (act === 'charge') fireCharge();
       else if (act === 'reload') reload();
       else if (act === 'swap' && !isGun()) openSettings('armeria');
-      else if (act === 'emote') toggleEmotes();
+      else if (act === 'emote') { toggleChat(false); toggleEmotes(); }
+      else if (act === 'chat') toggleChat();
     });
     const up = () => { b.classList.remove('on'); if (mode === 'hold') { if (act === 'fire') fireHeld = false; else touchHeld.delete(act); } };
     b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up);
@@ -2961,6 +2984,7 @@ function updateViewModel(dt, active) {
   const move = Math.min(1, me.vel.length() / 12), t = game.time;
   const fireAgo = me.avatar && me.avatar.fireT ? (performance.now() - me.avatar.fireT) / 1000 : 9;
   const recoil = Math.exp(-fireAgo * 16);
+  paintGun(vm, me.avatar?.skin || me.skin); tickGalaxy(vm);
   if (vm.gun.userData.tpl) animateAlien(vm.gun.userData.tpl, game.time, fireAgo);
   const bob = Math.sin(t * 7) * 0.008 * move, sway = Math.sin(t * 1.6) * 0.004;
   // al apuntar el arma va al centro; si no, a un lado (ajustable) y con el tamaño elegido
@@ -3014,6 +3038,12 @@ function fireCharge() {
     me.specialReadyAt = now + ABILITIES.shield.cooldown * 1000;
     sendMsg({ t: 'ability' }); S.play('spawn'); return;
   }
+  if (me.loadout.ability === 'hook') { useHook(now); return; }
+  if (me.loadout.ability === 'dash') { useDash(now); return; }
+  if (me.loadout.ability === 'mine') {
+    me.specialReadyAt = now + ABILITIES.mine.cooldown * 1000;
+    sendMsg({ t: 'ability' }); S.play('grab', 0.8); return;
+  }
   me.specialReadyAt = now + CHARGE.cooldown * 1000;
   const o = muzzlePos(), d = aimPoint().sub(o).normalize();
   sendMsg({ t: 'fire', k: 'c', o: o.toArray().map(r2), d: d.toArray().map(r3) });
@@ -3021,6 +3051,81 @@ function fireCharge() {
   S.play('charge');
 }
 const r2 = v => Math.round(v * 100) / 100, r3 = v => Math.round(v * 1000) / 1000;
+// gancho: el cable va hacia donde apuntas; si hay una roca a tiro, te lleva hasta ella
+function useHook(now) {
+  const A = ABILITIES.hook, o = game.camera.position.clone(), dir = new THREE.Vector3(0, 0, -1).applyQuaternion(game.camera.quaternion);
+  const reach = A.range + o.distanceTo(me.pos), far = o.clone().addScaledVector(dir, reach);
+  const rock = segAsteroids(ROCKS, o.toArray(), far.toArray());
+  const p = rock ? o.clone().addScaledVector(dir, rock.t * reach - 1.2) : null;
+  if (!p || p.distanceTo(me.pos) > A.range || p.distanceTo(me.pos) < 3) { showBanner('Gancho', 'No hay ninguna roca a tiro (40 m)'); S.play('bump', 0.4); return; }
+  me.specialReadyAt = now + A.cooldown * 1000;
+  if (me.grab) releaseGrab();
+  me.hook = { p, until: now + 2500 };
+  if (me.avatar) { me.avatar.hookP = p; me.avatar.hookUntil = now + 2500; }
+  sendMsg({ t: 'ability', p: p.toArray().map(r2) });
+  S.play('push', 0.9);
+}
+// salto corto: 12 m hacia donde miras, parando antes de una roca
+function useDash(now) {
+  const A = ABILITIES.dash, dir = new THREE.Vector3(0, 0, -1).applyQuaternion(game.camera.quaternion);
+  const end = me.pos.clone().addScaledVector(dir, A.dist), rock = segAsteroids(ROCKS, me.pos.toArray(), end.toArray());
+  let d = rock ? Math.max(0, rock.t * A.dist - PLAYER_R - 0.6) : A.dist;
+  const to = me.pos.clone().addScaledVector(dir, d);
+  if (to.length() > map.radius - 1) { d = Math.max(0, d - (to.length() - map.radius + 1)); to.copy(me.pos).addScaledVector(dir, d); }
+  if (d < 2) { showBanner('Salto corto', 'Hay una roca justo delante'); S.play('bump', 0.4); return; }
+  me.specialReadyAt = now + A.cooldown * 1000;
+  if (me.grab) releaseGrab();
+  sendMsg({ t: 'ability' });   // primero el aviso: así el anfitrión deja pasar el salto
+  dashFx(me.pos.clone(), me.color);
+  me.pos.copy(to); lastGoodPos.copy(to); me.vel.multiplyScalar(0.3);
+  dashFx(to.clone(), me.color);
+  S.play('spawn', 0.8);
+}
+function dashFx(at, color) {
+  burst(at, { count: 26, speed: 9, size: 0.3, life: 0.45, gravity: 0, drag: 3, shape: 'spark', color: ['#ffffff', color || '#6ff3ff'], up: 0 });
+}
+// el cable del gancho: una línea del piloto a la roca, hija del propio avatar
+const _cableEnd = new THREE.Vector3();
+function updateCable(av, now) {
+  const on = av.hookUntil > now && av.root.visible && av.hookP;
+  if (!on) { if (av.cable) av.cable.visible = false; return; }
+  if (!av.cable) {
+    const g = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
+    av.cable = new THREE.Line(g, new THREE.LineBasicMaterial({ color: '#bff4ff', transparent: true, opacity: 0.9 }));
+    av.cable.frustumCulled = false; av.root.add(av.cable);
+  }
+  const s = 1 / (av.root.scale.x || 1);
+  av.root.updateMatrixWorld();
+  av.root.worldToLocal(_cableEnd.copy(av.hookP));
+  const a = av.cable.geometry.attributes.position;
+  a.setXYZ(0, -0.35 * s, 0.25 * s, 0); a.setXYZ(1, _cableEnd.x, _cableEnd.y, _cableEnd.z); a.needsUpdate = true;
+  av.cable.visible = true;
+}
+// minas: bola con pinchos que late; roja si es de un rival
+const mines = new Map();
+function onMine(m) {
+  if (m.ev === 'gone') { dropMineVisual(m.id); return; }
+  const mine = m.o === me.id || !isEnemy(others.get(m.o) || {}) ? '#2bd8ff' : '#ff3b5c';
+  const g = new THREE.Group(), mat = new THREE.MeshStandardMaterial({ color: '#2a2f3a', metalness: 0.7, roughness: 0.35, emissive: mine, emissiveIntensity: 1.2 });
+  g.add(new THREE.Mesh(new THREE.IcosahedronGeometry(0.42, 1), mat));
+  const spike = new THREE.ConeGeometry(0.09, 0.32, 6);
+  for (const d of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) {
+    const c = new THREE.Mesh(spike, mat), v = new THREE.Vector3(...d);
+    c.position.copy(v).multiplyScalar(0.5); c.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), v); g.add(c);
+  }
+  g.position.set(...m.p); game.scene.add(g);
+  mines.set(m.id, { g, mat, born: performance.now() });
+  if (m.o === me.id) S.play('grab', 0.7);
+}
+function dropMineVisual(id) { const x = mines.get(id); if (!x) return; game.scene.remove(x.g); x.mat.dispose(); mines.delete(id); }
+function clearMines() { for (const id of [...mines.keys()]) dropMineVisual(id); }
+function animateMines(now) {
+  for (const x of mines.values()) {
+    const age = (now - x.born) / 1000;
+    x.g.rotation.y += 0.02; x.g.rotation.x += 0.013;
+    x.mat.emissiveIntensity = age < ABILITIES.mine.arm ? 0.3 : 0.8 + Math.sin(now / 160) * 0.6;
+  }
+}
 
 // ============================================================ simulación local
 const camQuat = new THREE.Quaternion();
@@ -3052,6 +3157,11 @@ game.update((dt) => {
       me.vel.set(0, 0, 0);
       me.fuel = Math.min(1, me.fuel + MOVE.fuelRegen * 1.5 * dt);
     } else {
+      if (me.hook) {   // el gancho tira de ti hasta la roca
+        const to = tmpV.copy(me.hook.p).sub(me.pos), d = to.length();
+        if (d < 2.2 || now > me.hook.until || stunned()) { me.hook = null; me.vel.multiplyScalar(0.2); if (me.avatar) me.avatar.hookUntil = 0; if (d < 3.5) toggleGrab(); }
+        else { me.vel.copy(to.multiplyScalar(ABILITIES.hook.speed / d)); me.launchUntil = now + 150; me.coastUntil = now + 300; }
+      }
       // empuje en 6 ejes, relativo a hacia dónde miras. Moverse no gasta combustible; el sprint (Shift) sí.
       const input = new THREE.Vector3(
         (held('right') ? 1 : 0) - (held('left') ? 1 : 0),
@@ -3106,8 +3216,9 @@ game.update((dt) => {
     me.avatar.root.position.copy(me.pos);
     me.avatar.root.quaternion.copy(me.quat);
     me.avatar.root.visible = me.alive && settings.view !== 'first';   // en primera persona no se ve tu propio cuerpo
-    animateAvatar(me.avatar, dt, me.thrusting ? 1 : 0, me.alive, { vel: me.vel, sprint: me.sprinting && me.thrusting, grab: !!me.grab, reload: now < me.reloadUntil }); updateShield(me.avatar, now);
+    animateAvatar(me.avatar, dt, me.thrusting ? 1 : 0, me.alive, { vel: me.vel, sprint: me.sprinting && me.thrusting, grab: !!me.grab, reload: now < me.reloadUntil }); updateShield(me.avatar, now); updateCable(me.avatar, now);
   }
+  animateMines(now);
   // remotos: interpolación 110 ms por detrás
   const renderT = now - 110;
   for (const o of others.values()) {
@@ -3122,7 +3233,7 @@ game.update((dt) => {
     const span = Math.max(0.03, (c.t - a.t) / 1000);
     o.vel = o.vel || new THREE.Vector3();
     o.vel.set((c.p[0] - a.p[0]) / span, (c.p[1] - a.p[1]) / span, (c.p[2] - a.p[2]) / span);
-    animateAvatar(o.av, dt, o.thrust, o.alive, { vel: o.vel, sprint: o.vel.length() > MOVE.maxSpeed + 2, grab: !!o.grab }); updateShield(o.av, now);
+    animateAvatar(o.av, dt, o.thrust, o.alive, { vel: o.vel, sprint: o.vel.length() > MOVE.maxSpeed + 2, grab: !!o.grab }); updateShield(o.av, now); updateCable(o.av, now);
     // marcador y nombre: solo si no hay una roca en medio (marcador hasta 90 m, nombre hasta 30 m)
     const d = o.av.root.position.distanceTo(game.camera.position);
     const seen = o.alive && d < 90 && !segAsteroids(ROCKS, game.camera.position.toArray(), o.av.root.position.toArray());
@@ -3184,7 +3295,8 @@ game.update((dt) => {
 let orbit = 0, specCam = null;
 game.lateUpdate((dt) => {
   const cam = game.camera;
-  if (!room || room.state !== 'playing' || (!me.alive && !me.avatar)) {
+  if (replay) { if (room && room.state === 'ended') { stepReplay(dt); return; } endReplay(); }
+  if (!room || room.state !== 'playing' || (!me.alive && !me.avatar && !me.watch)) {
     // escenario del lobby: plataforma fuera del campo de asteroides, con el planeta detrás
     orbit += dt;
     updateViewModel(dt, false);   // fuera de la partida nunca se ve el arma de primera persona
@@ -3220,6 +3332,7 @@ game.lateUpdate((dt) => {
   }
   stage.visible = false; stageLight.intensity = 0;
   if (previewAv) previewAv.root.visible = false;
+  if (me.watch && watchCam(dt)) { updateViewModel(dt, false); return; }
   if (game.look) game.look.focus = me.pos;   // las sombras se centran en ti
   aimK += ((isAiming() ? 1 : 0) - aimK) * Math.min(1, dt * 12);
   const firstPerson = settings.view === 'first' && me.alive;
@@ -3278,6 +3391,7 @@ function placePreview(dt) {
     previewAv = makeAvatar(sp, co, null, ac); previewAv.key = key; previewAv.w = null;
   }
   if (previewAv.w !== me.loadout.weapon) { previewAv.w = me.loadout.weapon; setGunLook(previewAv, me.loadout.weapon); }   // el arma elegida en la Taquilla
+  previewAv.skin = pv && pv.cat === 'skin' ? pv.v : me.skin; previewAv.trail = pv && pv.cat === 'trail' ? pv.v : me.trail;
   previewAv.root.visible = true;
   // flota sobre la plataforma y se gira despacio hacia la cámara
   previewAv.root.position.copy(STAGE_POS).add(new THREE.Vector3(0, Math.sin(game.time * 1.3) * 0.12, 0));
@@ -3389,7 +3503,7 @@ function buildPodium(results) {
     const info = room.players.find(q => q.id === p.id) || p;
     const av = makeAvatar(info.species || p.species || 'astro', p.color, p.name, info.accessory || p.accessory);
     av.base = foot.clone().addScaledVector(up, top + 0.69); av.root.position.copy(av.base); av.noAim = true;
-    av.faceQ = faceQ; av.up = up; setGunLook(av, info.weapon || 'blaster');
+    av.faceQ = faceQ; av.up = up; setGunLook(av, info.weapon || 'blaster'); av.skin = info.skin; av.trail = info.trail;
     av.root.scale.setScalar(0.8);
     av.baseEmote = i === 0 ? 'win' : 'happy'; av.pid = p.id; av.ch.setEmote(av.baseEmote, 999);
     if (av.marker) av.marker.visible = false;   // en el podio no hace falta el triángulo de rival
@@ -3647,7 +3761,7 @@ function renderScreens() {
     $('goal').textContent = modeGoal(room.settings).text;
     updateTeamHud();
   } else if (room.state === 'ended') {
-    show('results');
+    show(replayOn() ? 'none' : 'results');
     $('rMap').textContent = `Informe de combate · ${MAPS[room.settings.map]?.name || ''}`;
     const r = room.results || [];
     const meIdx = r.findIndex(p => p.id === me.id), mine = r[meIdx];
@@ -3676,7 +3790,7 @@ function renderScreens() {
         return `<li class="${p.id === me.id ? 'me' : ''}${p.team ? ' t-' + p.team : ''}" style="${p.team ? `--t:${TEAMS[p.team].color}` : ''}"><span class="pos">${i + 1}</span><span class="who"><span class="rface" data-key="${key}" style="--c:${p.color}">${url ? `<img alt="" src="${url}">` : ''}</span><span>${esc(p.name)}${p.bot ? ' <small>bot</small>' : ''}</span></span><span class="num">${p.kills}</span><span class="num">${p.assists || 0}</span><span class="num">${p.deaths}</span></li>`;
       }).join('');
     for (const p of r) wantThumb(lookKey(p.species, p.color, p.accessory || 'none'));
-    if (!endedAt) { endedAt = performance.now(); buildPodium(r); }
+    if (!endedAt && !replayOn()) { endedAt = performance.now(); buildPodium(r); }
   }
 }
 
@@ -3805,7 +3919,7 @@ function onFlag(m) {
   const txt = { take: `${who} roba ${flagOf}`, drop: `${who} suelta ${flagOf}`, return: m.by ? `${who} devuelve ${flagOf}` : `${flagOf[0].toUpperCase() + flagOf.slice(1)} vuelve a su base`, cap: `¡${who} captura ${flagOf}!` }[m.ev];
   const li = document.createElement('li'); li.textContent = txt; li.className = 'ev';
   $('feed').prepend(li); setTimeout(() => li.remove(), 6000);
-  if (m.ev === 'cap' && m.by === me.id) dailyProgress('flag', 1);
+  if (m.ev === 'cap' && m.by === me.id) { dailyProgress('flag', 1); achFlag(); }
   if (m.ev === 'cap') { showBanner(mine ? '¡Os han capturado la bandera!' : '¡Captura!', txt, true); }
   else if (m.ev === 'take') { if (m.by === me.id) showBanner('¡Llevas la bandera!', 'Vuelve a tu base para capturarla'); else if (mine) showBanner('¡Os roban la bandera!', txt); S.play('beep'); }
   else if (m.ev === 'return') S.play('grab');
@@ -3941,7 +4055,7 @@ function updateHUD(now) {
   $('lockHint').hidden = controlling() || !me.alive || !$('settingsModal').hidden;
   canvas.style.cursor = freeLook && controlling() ? 'none' : '';   // con ratón libre, que no tape la mira
   $('edgeWarn').hidden = !me.alive || me.pos.length() < map.radius - 14;
-  $('death').hidden = me.alive;
+  $('death').hidden = me.alive || !!me.watch;
   if (!me.alive) {
     $('deathBy').textContent = me.killedBy ? `Te ha derribado ${me.killedBy}` : 'Te has estrellado';
     $('deathWatch').hidden = !(me.killerId && others.get(me.killerId)?.alive);
@@ -3970,6 +4084,8 @@ function localSet(k, v) { try { localStorage.setItem(k, v); } catch { /* sin alm
 me.species = SPECIES.includes(localGet('gc-especie')) ? localGet('gc-especie') : 'astro';
 me.color = COLORS.includes(localGet('gc-color')) ? localGet('gc-color') : COLORS[0];
 me.accessory = ACC_OK.includes(localGet('gc-accesorio')) ? localGet('gc-accesorio') : 'none';
+me.skin = UNLOCKS.skin[localGet('gc-aspecto')] ? localGet('gc-aspecto') : 'none';
+me.trail = UNLOCKS.trail[localGet('gc-estela')] ? localGet('gc-estela') : 'none';
 try { me.loadout = validLoadout(JSON.parse(localGet('gc-equipo') || 'null')); } catch { me.loadout = validLoadout(null); }
 me.curW = me.loadout.weapon;
 $('nameIn').value = localGet('gc-nombre') || '';
@@ -4091,6 +4207,9 @@ const GEAR_ICONS = {
   shotgun: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 9h14v2h5v3h-5l-2 1H9l-2 5H4l2-5H2V9Zm0-2h12v1H2V7Z" fill="currentColor"/></svg>',
   charge: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 6.5V3m-3 1h6" stroke="currentColor" stroke-width="2" fill="none"/><circle cx="12" cy="13" r="2.5" fill="currentColor"/></svg>',
   shield: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.4 9.3 8 11 4.6-1.7 8-6 8-11V5l-8-3Z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 6v12" stroke="currentColor" stroke-width="2"/></svg>',
+  hook: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3v9a5 5 0 0 1-10 0V9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="m2.5 10.5 2.5-3 2.5 3" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M15 3c2 0 4 1 6 3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="2 2"/></svg>',
+  dash: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3 5 13h6l-1 8 8-10h-6l1-8Z" fill="currentColor"/><path d="M2 8h4M1 12h3M2 16h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+  mine: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="5.5" fill="currentColor"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4M5 5l2.8 2.8M16.2 16.2 19 19M19 5l-2.8 2.8M7.8 16.2 5 19" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
 };
 const bars = (n, max = 5) => '▮'.repeat(n) + '▯'.repeat(max - n);
 const GEAR_STATS = { blaster: [3, 5, 3], sniper: [5, 1, 5], shotgun: [5, 2, 1], singularity: [5, 1, 3], medusa: [3, 2, 4], prism: [4, 3, 4], eel: [4, 5, 1] };   // daño, cadencia, alcance
@@ -4148,8 +4267,8 @@ function renderGearShelf() {
   $('shelfGrid').innerHTML = list.map(g => {
     const st = GEAR_STATS[g.id], on = g.id === cur;
     const stats = st ? `<span class="stats">Daño ${bars(st[0])}<br>Cadencia ${bars(st[1])}<br>Alcance ${bars(st[2])}</span>` : `<span class="stats">Recarga ${g.cooldown} s</span>`;
-    const pic = gearPic(g.id);
-    return `<button type="button" class="tile" role="radio" aria-checked="${on}" tabindex="${on ? 0 : -1}" data-v="${g.id}" title="${g.desc}"><span class="pic">${pic ? `<img alt="" src="${pic}">` : `<span class="gearPic">${GEAR_ICONS[g.id]}</span>`}</span>${g.name}${stats}</button>`;
+    const pic = gearPic(g.id), need = weapon ? 1 : UNLOCKS.ability[g.id] || 1, locked = need > playerLevel();
+    return `<button type="button" class="tile${locked ? ' locked' : ''}" role="radio" aria-checked="${on}" ${locked ? 'aria-disabled="true"' : ''} tabindex="${on ? 0 : -1}" data-v="${g.id}" title="${g.desc}"><span class="pic">${pic ? `<img alt="" src="${pic}">` : `<span class="gearPic">${GEAR_ICONS[g.id]}</span>`}${locked ? `<span class="lockTag">Nivel ${need}</span>` : ''}</span>${g.name}${stats}</button>`;
   }).join('');
   const missing = list.map(g => g.id).filter(id => !thumbs.has(gearKey(id)));
   if (missing.length) wantGear(missing);
@@ -4175,7 +4294,7 @@ function setLoadout(patch) {
   me.loadout = validLoadout({ ...me.loadout, ...patch });
   if (!(room && room.state === 'playing')) me.curW = me.loadout.weapon;
   localSet('gc-equipo', JSON.stringify(me.loadout));
-  sendMsg({ t: 'look', species: me.species, color: me.color, accessory: me.accessory, loadout: me.loadout });
+  sendMsg({ t: 'look', species: me.species, color: me.color, accessory: me.accessory, skin: me.skin, trail: me.trail, loadout: me.loadout });
   S.play('grab', 0.6); renderLocker();
 }
 
@@ -4209,11 +4328,12 @@ async function openAccount(code) {
 // guarda el progreso en la nube; si falla, queda en este navegador y se vuelve a intentar en la siguiente partida
 async function saveAccount() {
   if (!cloudOn() || !pilotCode) return false;
-  try { return !!(await rpc('piloto_guardar', { code: pilotCode, nuevo: { xp: profile.xp, lastDay: profile.lastDay || null, stats: profile.stats, daily: profile.daily || null } })); }
+  try { return !!(await rpc('piloto_guardar', { code: pilotCode, nuevo: { xp: profile.xp, lastDay: profile.lastDay || null, stats: profile.stats, daily: profile.daily || null, ach: profile.ach || null } })); }
   catch { return false; }
 }
 function applyServerProfile(p) {
   if (p.daily && (!profile.daily || p.daily.day >= profile.daily.day)) profile.daily = p.daily;
+  if (p.ach && Array.isArray(p.ach.got)) { const a = achState(); for (const k of ['got', 'maps', 'em']) a[k] = [...new Set([...(a[k] || []), ...(p.ach[k] || [])])]; }
   profile.xp = p.xp; profile.lastDay = p.lastDay; profile.stats = { ...profile.stats, ...p.stats };
   saveProfile(); renderLevel();
   if (curTab === 'profile') renderProfile();
@@ -4261,6 +4381,8 @@ function unlockLevel(cat, v) {
   if (cat === 'color') return colorLevel(COLORS.indexOf(v));
   if (cat === 'species') return UNLOCKS.species[v] || 1;
   if (cat === 'accessory') return UNLOCKS.accessory[v] || 1;
+  if (cat === 'skin') return UNLOCKS.skin[v] || 1;
+  if (cat === 'trail') return UNLOCKS.trail[v] || 1;
   return 1;
 }
 // lo que se desbloquea justo en un nivel (para avisar al subir)
@@ -4269,6 +4391,8 @@ function unlocksAt(n) {
   for (const [s, l] of Object.entries(UNLOCKS.species)) if (l === n) out.push(`especie ${SPECIES_NAMES[s]}`);
   for (const [a, l] of Object.entries(UNLOCKS.accessory)) if (l === n) out.push(`accesorio ${ACC_NAMES[a]}`);
   COLORS.forEach((c, i) => { if (colorLevel(i) === n && n > 1) out.push(`traje ${COLOR_NAMES[c].toLowerCase()}`); });
+  for (const [s, l] of Object.entries(UNLOCKS.skin)) if (l === n && n > 1) out.push(`aspecto de arma ${SKIN_NAMES[s]}`);
+  for (const [s, l] of Object.entries(UNLOCKS.trail)) if (l === n && n > 1) out.push(`estela ${TRAIL_NAMES[s]}`);
   return out;
 }
 function xpProgress() {
@@ -4290,6 +4414,7 @@ function renderProfile() {
   const rows = [['Partidas', st.matches], ['Victorias', st.wins], ['Derribos', st.kills], ['Caídas', st.deaths], ['Asistencias', st.assists],
     ['Derribos por caída', kd], ['Mejor racha', st.best], ['Tiros a la cabeza', st.heads]];
   $('pfDaily').innerHTML = dailyHTML();
+  $('pfAch').innerHTML = achHTML(); $('pfAchN').textContent = `${achState().got.length} de ${ACH.length}`;
   $('pfStats').innerHTML = rows.map(([t, v]) => `<div><dt>${t}</dt><dd>${v}</dd></div>`).join('');
   const next = [];
   for (let n = lv + 1; n <= lv + 12 && next.length < 5; n++) for (const u of unlocksAt(n)) if (next.length < 5) next.push([u, n]);
@@ -4348,6 +4473,76 @@ function renderDailyChip() {
 }
 $('dailyBtn').addEventListener('click', () => setTab('profile'));
 
+
+// ---------- logros: insignias que se ganan una sola vez (se guardan en la cuenta) y dan experiencia ----------
+const ACH_XP = 300;
+const I = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
+const ACH = [
+  ['first', 'Primer derribo', 'Derriba a tu primer rival', I('M12 2 9 9H2l6 4.5L5.5 21 12 16.5 18.5 21 16 13.5 22 9h-7z')],
+  ['clean', 'Impecable', 'Gana una partida sin caer ni una vez', I('M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5zm-1.5 14L7 12.5l1.4-1.4 2.1 2.1 5.1-5.1L17 9.5z')],
+  ['queen', 'Cazarreinas', 'Acaba con la Reina abisal en Oleadas', I('M3 18h18l-2-10-5 4-2-7-2 7-5-4zm0 2h18v2H3z')],
+  ['waves', 'Superviviente', 'Supera las seis oleadas', I('M2 15c2.5 0 2.5-2 5-2s2.5 2 5 2 2.5-2 5-2 2.5 2 5 2v3c-2.5 0-2.5-2-5-2s-2.5 2-5 2-2.5-2-5-2-2.5 2-5 2zm0-6c2.5 0 2.5-2 5-2s2.5 2 5 2 2.5-2 5-2 2.5 2 5 2v3c-2.5 0-2.5-2-5-2s-2.5 2-5 2-2.5-2-5-2-2.5 2-5 2z')],
+  ['flags', 'Abanderado', 'Captura 3 banderas en una misma partida', I('M5 2h2v20H5zm3 1h11l-3 4 3 4H8z')],
+  ['gun', 'Arsenal completo', 'Gana una Carrera de armas', I('M3 9h13l2-2h3v4h-2v2h-4l-1 5h-4l1-5H3z')],
+  ['streak', 'Imparable', 'Consigue una racha de 8 derribos', I('M13 2 4 14h6l-1 8 9-12h-6z')],
+  ['emotes', 'Showman', 'Usa los cuatro gestos', I('M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM8 9.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3zm8 0a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3zM7 15h10a5 5 0 0 1-10 0z')],
+  ['heads', 'Ojo de halcón', 'Suma 25 tiros a la cabeza', I('M11 2h2v4.1A6 6 0 0 1 17.9 11H22v2h-4.1A6 6 0 0 1 13 17.9V22h-2v-4.1A6 6 0 0 1 6.1 13H2v-2h4.1A6 6 0 0 1 11 6.1zm1 6a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm0 2.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3z')],
+  ['team', 'Buen compañero', 'Consigue 5 asistencias en una partida', I('M8 11a4 4 0 1 1 0-8 4 4 0 0 1 0 8zm8 0a4 4 0 1 1 0-8 4 4 0 0 1 0 8zM1 21c0-4 3-7 7-7s7 3 7 7zm14.5 0c0-2.7-1-5-2.6-6.6A7 7 0 0 1 23 21z')],
+  ['maps', 'Explorador', 'Juega una partida en cada mapa', I('M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm-1 17.9A8 8 0 0 1 4.1 11H8c.2 3.3 1.2 6.4 3 8.9zM8 9H4.1A8 8 0 0 1 11 4.1C9.2 6.6 8.2 5.7 8 9zm5 10.9c1.8-2.5 2.8-5.6 3-8.9h3.9a8 8 0 0 1-6.9 8.9zM16 9c-.2-3.3-1.2-2.4-3-4.9A8 8 0 0 1 19.9 9z')],
+  ['veteran', 'Veterano', 'Termina 25 partidas', I('M12 1 15 7l6.5.9-4.7 4.6 1.1 6.5L12 16l-5.9 3 1.1-6.5L2.5 7.9 9 7zM8 21h8v2H8z')],
+];
+const ACH_BY = Object.fromEntries(ACH.map(a => [a[0], a]));
+let matchFlags = 0;
+function achState() {
+  if (!profile.ach || !Array.isArray(profile.ach.got)) profile.ach = { got: [], maps: [], em: [] };
+  profile.ach.maps = profile.ach.maps || []; profile.ach.em = profile.ach.em || [];
+  return profile.ach;
+}
+// concede un logro (una sola vez) y su experiencia
+function earn(id) {
+  if (!room || room.training || me.watch) return;
+  const a = achState(); if (a.got.includes(id) || !ACH_BY[id]) return;
+  a.got.push(id);
+  const before = playerLevel(); profile.xp += ACH_XP;
+  if (playerLevel() > before) pendingLevelUp = { from: pendingLevelUp ? pendingLevelUp.from : before, to: playerLevel() };
+  if (room.state === 'playing') gainXp(ACH_XP, 'Logro');
+  const [, name] = ACH_BY[id];
+  setTimeout(() => showBanner('¡Logro conseguido!', `${name} · +${ACH_XP} exp.`, true), 1400);
+  S.play('streak', 0.6);
+  saveProfile(); renderLevel();
+  if (curTab === 'profile') renderProfile();
+}
+function achKill(m) {
+  if (m.k === me.id && m.v !== me.id) { earn('first'); if ((m.ks || 0) >= 8) earn('streak'); }
+  if (playerInfo(m.v)?.al === 'reina' && room?.state === 'playing') earn('queen');   // la Reina cae: logro para todo el equipo
+}
+function achEmote(id) {
+  const a = achState(); if (!a.em.includes(id)) a.em.push(id);
+  if (EMOTES.every(([e]) => a.em.includes(e))) earn('emotes'); else saveProfile();
+}
+function achFlag() { matchFlags++; if (matchFlags >= 3) earn('flags'); }
+// al terminar la partida, con sus resultados
+function achMatch(m) {
+  if (!room || room.training) return;
+  const s = m.stats || {}, st = profile.stats, a = achState(), mode = room.settings.mode;
+  if (m.won && !(s.deaths > 0)) earn('clean');
+  if (m.won && mode === 'gun') earn('gun');
+  if (mode === 'waves' && room.wave?.won) earn('waves');
+  if ((s.assists || 0) >= 5) earn('team');
+  if (st.heads >= 25) earn('heads');
+  if (st.matches >= 25) earn('veteran');
+  if (MAPS[room.settings.map] && !a.maps.includes(room.settings.map)) a.maps.push(room.settings.map);
+  if (Object.keys(MAPS).every(k => a.maps.includes(k))) earn('maps');
+  matchFlags = 0;
+  saveProfile();
+}
+function achHTML() {
+  const a = achState();
+  return ACH.map(([id, name, how, icon]) => {
+    const ok = a.got.includes(id);
+    return `<li class="${ok ? 'got' : ''}" title="${how}"><span class="achIco">${icon}</span><b>${name}</b><small>${how}</small></li>`;
+  }).join('');
+}
 // ---------- gestos: tecla G (o el botón Gestos) y luego 1 a 4 ----------
 const EMOTES = [['wave', 'Saludar', '👋'], ['cheer', 'Celebrar', '🙌'], ['dance', 'Bailar', '💃'], ['laugh', 'Reírse', '😂']];
 let emoteTimer = 0, emoteAt = 0;
@@ -4361,7 +4556,7 @@ function toggleEmotes(on = !emoteOpen()) {
 function doEmote(id) {
   toggleEmotes(false);
   if (performance.now() - emoteAt < 1200) return;   // uno cada poco
-  emoteAt = performance.now();
+  emoteAt = performance.now(); achEmote(id);
   sendMsg({ t: 'emote', e: id });
 }
 $('emoteWheel').addEventListener('click', e => { const b = e.target.closest('button[data-emote]'); if (b) doEmote(b.dataset.emote); });
@@ -4376,34 +4571,228 @@ function onEmote(m) {
   else if (av && av.root.visible) at = av.root.position.clone().add(new THREE.Vector3(0, 2.1 * (av.root.scale.x || 1), 0));
   if (at) K.FX.text(game, at, E[2], { color: '#ffffff', size: 1.3, life: 1.6 });
 }
+
+// ---------- chat rápido: tecla B y luego 1 a 6 (solo frases fijas) ----------
+let chatTimer = 0, chatAt = 0;
+$('chatWheel').innerHTML = QUICK_CHAT.map((t, i) => `<button type="button" role="menuitem" data-qc="${i}"><kbd>${i + 1}</kbd>${t}</button>`).join('');
+const chatOpen = () => !$('chatWheel').hidden;
+function toggleChat(on = !chatOpen()) {
+  if (on && !(room && (room.state === 'playing' || room.state === 'ended'))) return;
+  if (on) toggleEmotes(false);
+  $('chatWheel').hidden = !on;
+  clearTimeout(chatTimer); if (on) chatTimer = setTimeout(() => toggleChat(false), 4000);
+}
+function doChat(i) {
+  toggleChat(false);
+  if (performance.now() - chatAt < 1500) return;
+  chatAt = performance.now();
+  sendMsg({ t: 'qc', i });
+}
+$('chatWheel').addEventListener('click', e => { const b = e.target.closest('button[data-qc]'); if (b) doChat(+b.dataset.qc); });
+// bocadillo sobre la cabeza (o delante de la cámara si eres tú en primera persona)
+function floatAbove(id, text, opt) {
+  const av = id === me.id ? me.avatar : others.get(id)?.av;
+  let at = null;
+  if (id === me.id && settings.view === 'first' && me.alive) at = game.camera.position.clone().add(new THREE.Vector3(0, -0.2, -3).applyQuaternion(game.camera.quaternion));
+  else if (av && av.root.visible) at = av.root.position.clone().add(new THREE.Vector3(0, 2.1 * (av.root.scale.x || 1), 0));
+  if (at) K.FX.text(game, at, text, opt);
+}
+function onQuickChat(m) {
+  const t = QUICK_CHAT[m.i], who = playerInfo(m.id); if (!t || !who) return;
+  floatAbove(m.id, t, { color: '#ffffff', size: 0.75, life: 2.2 });
+  const li = document.createElement('li'); li.className = 'qc';
+  li.textContent = `${m.id === me.id ? 'Tú' : who.name}: ${t}`;
+  $('feed').prepend(li); setTimeout(() => li.remove(), 5000);
+  while ($('feed').children.length > 5) $('feed').lastChild.remove();
+  S.play('grab', 0.35);
+}
+
+// ---------- repetición del derribo final (a cámara lenta, antes del podio) ----------
+let replay = null;
+const replayOn = () => !!replay;
+function onReplay(m) {
+  if (!Array.isArray(m.f) || m.f.length < 2 || !m.k) return;
+  replay = { f: m.f, s: m.s || [], k: m.k, pt: Math.max(0, m.k.t - 2400), done: new Set(), lines: [], killDone: false, a0: Math.random() * Math.PI * 2 };
+  clearPodium(); endedAt = 0;
+  $('replayTag').hidden = false;
+  renderScreens();
+}
+function endReplay() {
+  if (!replay) return;
+  for (const l of replay.lines) { game.scene.remove(l.line); l.line.geometry.dispose(); l.line.material.dispose(); }
+  replay = null; $('replayTag').hidden = true;
+  renderScreens();
+}
+$('replayTag').addEventListener('click', endReplay);
+addEventListener('keydown', e => { if (replay && (e.code === 'Space' || e.code === 'Escape' || e.code === 'Enter')) endReplay(); });
+// posición de cada uno en el instante t de la grabación
+function replayAt(t) {
+  const f = replay.f; let i = 0;
+  while (i < f.length - 2 && f[i + 1].t <= t) i++;
+  const a = f[i], b = f[i + 1], k = THREE.MathUtils.clamp((t - a.t) / Math.max(1, b.t - a.t), 0, 1);
+  const out = new Map();
+  for (const pa of a.p) {
+    const pb = b.p.find(x => x[0] === pa[0]) || pa;
+    out.set(pa[0], { p: new THREE.Vector3(pa[1] + (pb[1] - pa[1]) * k, pa[2] + (pb[2] - pa[2]) * k, pa[3] + (pb[3] - pa[3]) * k),
+      q: new THREE.Quaternion(pa[4], pa[5], pa[6], pa[7]).slerp(new THREE.Quaternion(pb[4], pb[5], pb[6], pb[7]), k), alive: (k < 0.5 ? pa : pb)[8] });
+  }
+  return out;
+}
+function stepReplay(dt) {
+  const R = replay, K = R.k, now = performance.now();
+  const slow = Math.abs(R.pt - K.t) < 600 ? 0.28 : 0.6;   // aún más lento justo en el derribo
+  R.pt += dt * 1000 * slow;
+  if (R.pt > K.t + 1100) { endReplay(); return; }
+  const pos = replayAt(Math.min(R.pt, R.f[R.f.length - 1].t));
+  for (const [id, s] of pos) {
+    const av = id === me.id ? me.avatar : others.get(id)?.av; if (!av) continue;
+    av.root.position.copy(s.p); av.root.quaternion.copy(s.q); av.root.visible = !!s.alive || (id === K.v && R.pt < K.t);
+  }
+  // disparos: un trazo que se apaga enseguida
+  for (const s of R.s) if (s.t <= R.pt && !R.done.has(s)) {
+    R.done.add(s);
+    const o = new THREE.Vector3(...s.o), d = new THREE.Vector3(...s.d), end = o.clone().addScaledVector(d, 60);
+    const rock = segAsteroids(ROCKS, o.toArray(), end.toArray()); if (rock) end.lerpVectors(o, end, rock.t);
+    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([o, end]), new THREE.LineBasicMaterial({ color: s.w === 'charge' ? '#ff9d4d' : '#ffe08a', transparent: true, opacity: 1 }));
+    game.scene.add(line); R.lines.push({ line, born: now });
+  }
+  for (const l of R.lines) l.line.material.opacity = Math.max(0, 1 - (now - l.born) / 450);
+  if (!R.killDone && R.pt >= K.t) {
+    R.killDone = true;
+    const at = new THREE.Vector3(...K.at), kn = playerInfo(K.k)?.name || '', vn = playerInfo(K.v)?.name || '';
+    fireball(at, 3.5); burst(at, { count: 40, speed: 20, size: 0.3, life: 0.8, gravity: 0, drag: 2.4, shape: 'spark', color: ['#ffffff', '#ffc46b', '#ff8a3c'], up: 0 });
+    S.play('boom', 0.8);
+    showBanner('Derribo final', `${K.k === me.id ? 'Tú' : kn} → ${K.v === me.id ? 'tú' : vn}`, true);
+  }
+  // cámara de derribo: detrás de quien dispara, mirando hacia el derribado, y se desliza un poco de lado
+  const v = pos.get(K.v)?.p || new THREE.Vector3(...K.at), kp = pos.get(K.k)?.p || v;
+  const back = kp.clone().sub(v); if (back.lengthSq() < 0.01) back.set(0, 0, 1); back.normalize();
+  const side = new THREE.Vector3().crossVectors(back, WORLD_UP); if (side.lengthSq() < 0.01) side.set(1, 0, 0); side.normalize();
+  const sway = Math.sin(R.a0 + R.pt / 1000 * 0.7) * 3.2;
+  const cam = game.camera;
+  cam.position.copy(kp).addScaledVector(back, 6.5).addScaledVector(side, sway).addScaledVector(WORLD_UP, 2.2);
+  cam.up.set(0, 1, 0); cam.lookAt(kp.clone().lerp(v, 0.55));
+  if (cam.fov !== 55) { cam.fov = 55; cam.updateProjectionMatrix(); }
+  stage.visible = false; stageLight.intensity = 0;
+  if (previewAv) previewAv.root.visible = false;
+  updateViewModel(dt, false);
+}
+
+// ---------- modo espectador: mirar una sala sin jugar (clic: siguiente piloto · espacio: vista general) ----------
+let watchId = null, watchFree = false;
+function watchList() { return [...others.entries()].filter(([, o]) => o.alive && !o.info?.al).map(([id]) => id); }
+function nextWatch(step = 1) {
+  const l = watchList(); if (!l.length) return null;
+  const i = l.indexOf(watchId);
+  return l[((i < 0 ? 0 : i + step) % l.length + l.length) % l.length];
+}
+function watchCam(dt) {
+  if (watchFree || !watchId || !others.get(watchId)?.alive) { if (!watchFree) watchId = nextWatch(0); }
+  me.killerId = watchFree ? null : watchId;
+  const tag = watchFree || !watchId ? 'Vista general' : `Mirando a ${esc(others.get(watchId)?.info?.name || '')}`;
+  if ($('watchWho').innerHTML !== tag) $('watchWho').innerHTML = tag;
+  if (!me.killerId) {   // vista general: gira despacio alrededor del mapa
+    orbit += dt;
+    const cam = game.camera, r = map.radius * 0.95, a = orbit * 0.06;
+    cam.position.set(Math.cos(a) * r, r * 0.35, Math.sin(a) * r); cam.up.set(0, 1, 0); cam.lookAt(0, 0, 0);
+    if (game.look) game.look.focus = new THREE.Vector3();
+    return true;
+  }
+  return false;
+}
+
+// ---------- aspectos de arma y estelas del turbo ----------
+const SKIN_NAMES = { none: 'Normal', gold: 'Dorado', neon: 'Neón', ice: 'Hielo', lava: 'Lava', galaxy: 'Galaxia' };
+const TRAIL_NAMES = { none: 'Normal', comet: 'Cometa', fire: 'Fuego', rainbow: 'Arcoíris' };
+const SKIN_CSS = { none: 'linear-gradient(135deg,#8b93a6,#4a5162)', gold: 'linear-gradient(135deg,#fff0a8,#ffc23d 45%,#a86a00)', neon: 'linear-gradient(135deg,#ff9bff,#ff3df5 50%,#5a00b8)',
+  ice: 'linear-gradient(135deg,#ffffff,#8ff0ff 50%,#2b7fd6)', lava: 'linear-gradient(135deg,#ffd36b,#ff5a1f 45%,#5c0d00)', galaxy: 'radial-gradient(circle at 30% 30%,#ffffff 0 2%,transparent 3%),radial-gradient(circle at 70% 60%,#ffd6ff 0 2%,transparent 3%),linear-gradient(135deg,#1b0d4a,#9a6bff 55%,#ff5cd0)' };
+const TRAIL_CSS = { none: 'linear-gradient(90deg,#8ff6ff,#3b5f7a)', comet: 'linear-gradient(90deg,#ffffff,#5fe4ff 40%,transparent)', fire: 'linear-gradient(90deg,#fff1a8,#ff7a2a 45%,#7a1200)', rainbow: 'linear-gradient(90deg,#ff5c7a,#ffd166,#7be08a,#5fe4ff,#9a6bff)' };
+const galaxyCol = new THREE.Color();
+function skinColor(skin) {
+  if (skin === 'galaxy') return galaxyCol.setHSL(0.72 + Math.sin(game.time * 0.8) * 0.12, 0.85, 0.62);
+  return SKINS[skin] ? new THREE.Color(SKINS[skin]) : null;
+}
+// color de los disparos: el del aspecto si lleva uno, si no el del traje
+const shotColor = (info) => (info && SKINS[info.skin]) ? (info.skin === 'galaxy' ? '#' + skinColor('galaxy').getHexString() : SKINS[info.skin]) : (info?.color || '#ffffff');
+const skinMats = new Map();
+function skinMat(orig, skin) {
+  const key = orig.uuid + skin; let m = skinMats.get(key);
+  if (!m) {
+    m = orig.clone(); const c = new THREE.Color(SKINS[skin]);
+    if (m.color) m.color.lerp(c, skin === 'galaxy' ? 0.55 : 0.72);
+    if (m.emissive) { m.emissive.copy(c); m.emissiveIntensity = skin === 'neon' || skin === 'galaxy' ? 0.7 : 0.32; }
+    if ('metalness' in m && (skin === 'gold' || skin === 'ice')) { m.metalness = Math.max(m.metalness, 0.7); m.roughness = Math.min(m.roughness, 0.3); }
+    skinMats.set(key, m);
+  }
+  return m;
+}
+// pinta el arma de un avatar (o del arma en primera persona) con el aspecto elegido
+function paintGun(av, skin) {
+  if (!av || !av.gun) return;
+  const want = `${skin || 'none'}|${av.lookW || ''}`;
+  if (av.paintedSkin === want) return;
+  av.paintedSkin = want;
+  av.gun.traverse(o => {
+    if (!o.isMesh || !o.material || Array.isArray(o.material)) return;
+    o.userData.gunPart = true;
+    if (!o.userData.mat0) o.userData.mat0 = o.material;
+    o.material = SKINS[skin] ? skinMat(o.userData.mat0, skin) : o.userData.mat0;
+  });
+}
+// Galaxia: el brillo del arma cambia de tono poco a poco
+function tickGalaxy(av) {
+  if (!av || !av.gun || !av.paintedSkin?.startsWith('galaxy')) return;
+  const c = skinColor('galaxy');
+  av.gun.traverse(o => { if (o.isMesh && o.material && o.material.emissive && o.userData.mat0) o.material.emissive.copy(c); });
+}
+const trailMats = new Map();
+function trailMat(trail) {
+  if (!TRAILS[trail]) return flameMat();
+  let m = trailMats.get(trail);
+  if (!m) { m = flameMat().clone(); if (trail !== 'rainbow') m.color.set(TRAILS[trail]).multiplyScalar(1.2); trailMats.set(trail, m); }
+  if (trail === 'rainbow') m.color.setHSL((game.time * 0.35) % 1, 1, 0.6);
+  return m;
+}
+// estela de chispas detrás del piloto cuando va con turbo
+function trailSparks(av, trail, sprint, thrust) {
+  if (!TRAILS[trail] || !sprint || thrust < 0.5 || !av.root.visible) return;
+  const now = performance.now(); if (now - (av.sparkT || 0) < 70) return;
+  av.sparkT = now;
+  const back = new THREE.Vector3(0, 0.1, 0.55).applyQuaternion(av.root.quaternion).add(av.root.position);
+  const col = trail === 'rainbow' ? ['#' + new THREE.Color().setHSL((game.time * 0.35) % 1, 1, 0.6).getHexString(), '#ffffff'] : [TRAILS[trail], '#ffffff'];
+  burst(back, { count: 4, speed: 1.6, size: 0.18, life: 0.55, gravity: 0, drag: 1.5, shape: 'spark', color: col, up: 0 });
+}
 // ---------- pase gratuito: el camino de niveles con lo que se gana en cada uno ----------
-const PASS_LEVELS = Math.max(...Object.values(UNLOCKS.species), ...Object.values(UNLOCKS.accessory), ...COLORS.map((c, i) => colorLevel(i)));
+const PASS_LEVELS = Math.max(...Object.values(UNLOCKS.species), ...Object.values(UNLOCKS.accessory), ...Object.values(UNLOCKS.skin), ...Object.values(UNLOCKS.trail), ...COLORS.map((c, i) => colorLevel(i)));
 // rareza de cada recompensa (solo cambia el color de su casilla)
 const TIER_NAMES = { comun: 'Común', raro: 'Rara', epico: 'Épica', legend: 'Legendaria' };
-const rewardTier = r => (r.v === 'mecha' || r.v === 'crown') ? 'legend' : r.cat === 'species' ? 'epico' : r.cat === 'acc' ? 'raro' : 'comun';
+const rewardTier = r => (r.v === 'mecha' || r.v === 'crown' || r.v === 'galaxy') ? 'legend' : (r.cat === 'species' || r.cat === 'skin') ? 'epico' : (r.cat === 'acc' || r.cat === 'trail') ? 'raro' : 'comun';
 function rewardsAt(n) {
   const out = [];
   for (const [sp, l] of Object.entries(UNLOCKS.species)) if (l === n && n > 1) out.push({ cat: 'species', v: sp, name: SPECIES_NAMES[sp], kind: 'Especie' });
   for (const [a, l] of Object.entries(UNLOCKS.accessory)) if (l === n && n > 1) out.push({ cat: 'acc', v: a, name: ACC_NAMES[a], kind: 'Accesorio' });
   COLORS.forEach((c, i) => { if (colorLevel(i) === n && n > 1) out.push({ cat: 'color', v: c, name: COLOR_NAMES[c], kind: 'Traje' }); });
+  for (const [s, l] of Object.entries(UNLOCKS.skin)) if (l === n && n > 1) out.push({ cat: 'skin', v: s, name: SKIN_NAMES[s], kind: 'Aspecto de arma' });
+  for (const [s, l] of Object.entries(UNLOCKS.trail)) if (l === n && n > 1) out.push({ cat: 'trail', v: s, name: TRAIL_NAMES[s], kind: 'Estela del turbo' });
   return out;
 }
 // recompensa que se está mirando en el pase: el piloto del centro se la prueba
 
-const rewardKey = r => r.cat === 'species' ? lookKey(r.v) : r.cat === 'acc' ? accKey(r.v) : lookKey(undefined, r.v);
+const rewardKey = r => r.cat === 'species' ? lookKey(r.v) : r.cat === 'acc' ? accKey(r.v) : r.cat === 'color' ? lookKey(undefined, r.v) : null;
+const rewardPatch = r => ({ species: { species: r.v }, acc: { accessory: r.v }, color: { color: r.v }, skin: { skin: r.v }, trail: { trail: r.v } })[r.cat];
 const LOCK_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10V7a5 5 0 0 1 10 0v3h1a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1h1Zm2 0h6V7a3 3 0 0 0-6 0v3Z"/></svg>';
 const CHECK_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 16.2 5.3 12l-1.4 1.4 5.6 5.6L20.1 8.4 18.7 7z"/></svg>';
 function renderPassPick() {
   const box = $('passPick'), r = passView;
   if (!r) { box.innerHTML = ''; return; }
   const got = playerLevel() >= r.n, tier = rewardTier(r);
-  const worn = r.cat === 'species' ? me.species === r.v : r.cat === 'acc' ? me.accessory === r.v : me.color === r.v;
+  const worn = r.cat === 'species' ? me.species === r.v : r.cat === 'acc' ? me.accessory === r.v : r.cat === 'skin' ? me.skin === r.v : r.cat === 'trail' ? me.trail === r.v : me.color === r.v;
   box.className = `tier-${tier}`;
   box.innerHTML = `<span class="rar">${TIER_NAMES[tier]}</span><b>${r.name}</b><span class="pkind">${r.kind}</span>`
     + (got ? `<span class="st">Ya es tuyo</span>${worn ? '<span class="pkind">Lo llevas puesto</span>' : '<button type="button" class="btn" id="passEquip">Ponérmelo</button>'}`
       : `<span class="st lock">Se consigue en el nivel ${r.n}</span>`);
   const eq = $('passEquip');
-  if (eq) eq.addEventListener('click', () => { applyLook(r.cat === 'species' ? { species: r.v } : r.cat === 'acc' ? { accessory: r.v } : { color: r.v }); renderPass(); });
+  if (eq) eq.addEventListener('click', () => { applyLook(rewardPatch(r)); renderPass(); });
 }
 function renderPass() {
   const lv = playerLevel(), { into, need, k } = xpProgress();
@@ -4414,11 +4803,11 @@ function renderPass() {
     const rw = rewardsAt(n); if (!rw.length) continue;
     const got = lv >= n, cur = n === lv + 1;
     const tiles = rw.map(r => {
-      r.n = n; const i = all.push(r) - 1, key = rewardKey(r), pic = thumbs.get(key);
-      if (!pic) wantThumb(key);
+      r.n = n; const i = all.push(r) - 1, key = rewardKey(r), pic = key && thumbs.get(key);
+      if (key && !pic) wantThumb(key);
       const on = !!passView && passView.cat === r.cat && passView.v === r.v;
       return `<button type="button" class="prew tier-${rewardTier(r)}" data-i="${i}" aria-pressed="${on}" aria-label="${r.kind} ${r.name}, nivel ${n}${got ? ', conseguido' : ', bloqueado'}">`
-        + (pic ? `<img alt="" src="${pic}">` : r.cat === 'color' ? `<span class="sw" style="background:${r.v}"></span>` : '')
+        + (pic ? `<img alt="" src="${pic}">` : r.cat === 'color' ? `<span class="sw" style="background:${r.v}"></span>` : r.cat === 'skin' ? `<span class="sw skinSw" style="background:${SKIN_CSS[r.v]}"></span>` : r.cat === 'trail' ? `<span class="sw trailSw" style="background:${TRAIL_CSS[r.v]}"></span>` : '')
         + `<span class="${got ? 'ok' : 'lk'}">${got ? CHECK_SVG : LOCK_SVG}</span><span class="nm">${r.name}</span></button>`;
     }).join('');
     slots.push(`<li class="pslot${got ? ' got' : ''}${cur ? ' cur half' : ''}"><div class="prews">${tiles}</div><span class="lvl">${n}</span></li>`);
@@ -4510,6 +4899,7 @@ async function onMatchXp(m) {
   st.kills += s.kills || 0; st.deaths += s.deaths || 0; st.assists += s.assists || 0; st.best = Math.max(st.best, s.best || 0);
   st.heads += s.heads || 0; st.minutes += s.minutes || 0;
   dailyProgress('matches', 1); if (m.won) dailyProgress('win', 1);
+  achMatch(m);
   saveProfile(); renderLevel();
   m = { ...m, gain, parts, saved: true };
   const after = playerLevel(), { k, into, need } = xpProgress();
@@ -4527,8 +4917,8 @@ async function onMatchXp(m) {
 // ---------- taquilla: huecos (especie, accesorio, traje) y estante con los objetos ----------
 function applyLook(patch) {
   Object.assign(me, patch);
-  localSet('gc-especie', me.species); localSet('gc-accesorio', me.accessory); localSet('gc-color', me.color);
-  sendMsg({ t: 'look', species: me.species, color: me.color, accessory: me.accessory, loadout: me.loadout });
+  localSet('gc-especie', me.species); localSet('gc-accesorio', me.accessory); localSet('gc-color', me.color); localSet('gc-aspecto', me.skin); localSet('gc-estela', me.trail);
+  sendMsg({ t: 'look', species: me.species, color: me.color, accessory: me.accessory, skin: me.skin, trail: me.trail, loadout: me.loadout });
   S.play('grab', 0.6);
   renderLocker(); renderLookCard();
 }
@@ -4549,32 +4939,39 @@ function renderLocker() {
     const cat = slot.dataset.cat;
     slot.setAttribute('aria-pressed', String(cat === lockerCat));
     slot.querySelector('b').textContent = cat === 'species' ? SPECIES_NAMES[me.species] : cat === 'acc' ? ACC_NAMES[me.accessory] : cat === 'color' ? COLOR_NAMES[me.color]
+      : cat === 'skin' ? SKIN_NAMES[me.skin] : cat === 'trail' ? TRAIL_NAMES[me.trail]
       : cat === 'weapon' ? WEAPONS[me.loadout.weapon].name : ABILITIES[me.loadout.ability].name;
     if (cat === 'color') slot.querySelector('.swatch').style.background = me.color;
+    else if (cat === 'skin') slot.querySelector('.swatch').style.background = SKIN_CSS[me.skin];
+    else if (cat === 'trail') slot.querySelector('.swatch').style.background = TRAIL_CSS[me.trail];
     else if (cat === 'weapon' || cat === 'ability') { const id = me.loadout[cat], pic = thumbs.get(gearKey(id)); slot.querySelector('.sthumb').innerHTML = pic ? `<img alt="" src="${pic}">` : GEAR_ICONS[id]; }
     else thumbImg(slot.querySelector('img'), lookKey());
   }
   if (lockerCat === 'weapon' || lockerCat === 'ability') { renderGearShelf(); return; }
   const items = lockerCat === 'species' ? SPECIES_GROUPS.flatMap(([title, list]) => [[null, title], ...list.map(s => [s, SPECIES_NAMES[s], s === me.species, lookKey(s)])])
     : lockerCat === 'acc' ? ACC_OK.map(a => [a, ACC_NAMES[a], a === me.accessory, accKey(a)])
+    : lockerCat === 'skin' ? Object.keys(UNLOCKS.skin).map(s => [s, SKIN_NAMES[s], s === me.skin, null])
+    : lockerCat === 'trail' ? Object.keys(UNLOCKS.trail).map(s => [s, TRAIL_NAMES[s], s === me.trail, null])
     : COLORS.map(c => [c, COLOR_NAMES[c], c === me.color, null]);
-  $('shelfTitle').textContent = { species: 'Especie', acc: 'Accesorio', color: 'Color del traje' }[lockerCat];
-  $('shelfCount').textContent = `${items.filter(it => it[0]).length} para elegir`;
+  $('shelfTitle').textContent = { species: 'Especie', acc: 'Accesorio', color: 'Color del traje', skin: 'Aspecto del arma', trail: 'Estela del turbo' }[lockerCat];
+  const swBg = v => lockerCat === 'skin' ? SKIN_CSS[v] : lockerCat === 'trail' ? TRAIL_CSS[v] : v;
+  $('shelfCount').textContent = lockerCat === 'skin' ? 'También tiñe tus disparos' : lockerCat === 'trail' ? 'Se ve al usar el turbo' : `${items.filter(it => it[0]).length} para elegir`;
   const cat = lockerCat === 'acc' ? 'accessory' : lockerCat;
   $('shelfGrid').innerHTML = items.map(([v, name, on, key]) => {
     if (v === null) return `<p class="shelfGroup">${name}</p>`;
     const need = unlockLevel(cat, v), locked = !on && need > playerLevel();
     return `<button type="button" class="tile${locked ? ' locked' : ''}" role="radio" aria-checked="${on}" aria-disabled="${locked}" tabindex="${on ? 0 : -1}" data-v="${v}"${locked ? ` title="Se desbloquea en el nivel ${need}"` : ''}>
-      <span class="pic${key ? '' : ' swatch'}">${key ? (thumbs.get(key) ? `<img alt="" src="${thumbs.get(key)}">` : '<span class="shimmer"></span>') : `<span style="background:${v}"></span>`}</span>${locked ? `<span class="lockTag">Nivel ${need}</span>` : ''}${name}</button>`;
+      <span class="pic${key ? '' : ' swatch'}">${key ? (thumbs.get(key) ? `<img alt="" src="${thumbs.get(key)}">` : '<span class="shimmer"></span>') : `<span style="background:${swBg(v)}"></span>`}</span>${locked ? `<span class="lockTag">Nivel ${need}</span>` : ''}${name}</button>`;
   }).join('');
-  if (lockerCat !== 'color') for (const [v, , , key] of items) if (v && !thumbs.has(key)) wantThumb(key);
+  for (const [v, , , key] of items) if (v && key && !thumbs.has(key)) wantThumb(key);
 }
 document.querySelectorAll('.slot').forEach(slot => slot.addEventListener('click', () => { lockerCat = slot.dataset.cat; renderLocker(); }));
 $('shelfGrid').addEventListener('click', e => {
   const b = e.target.closest('.tile'); if (!b) return;
   if (b.classList.contains('locked')) { S.play('empty'); b.animate([{ transform: 'translateX(-4px)' }, { transform: 'translateX(4px)' }, { transform: 'none' }], { duration: 180 }); return; }
+  if (lockerCat === 'ability' && (UNLOCKS.ability[b.dataset.v] || 1) > playerLevel()) { showBanner('Todavía no', `Se desbloquea en el nivel ${UNLOCKS.ability[b.dataset.v]}`); return; }
   if (lockerCat === 'weapon' || lockerCat === 'ability') { setLoadout(lockerCat === 'weapon' ? { weapon: b.dataset.v } : { ability: b.dataset.v }); return; }
-  applyLook(lockerCat === 'species' ? { species: b.dataset.v } : lockerCat === 'acc' ? { accessory: b.dataset.v } : { color: b.dataset.v });
+  applyLook(lockerCat === 'species' ? { species: b.dataset.v } : lockerCat === 'acc' ? { accessory: b.dataset.v } : lockerCat === 'skin' ? { skin: b.dataset.v } : lockerCat === 'trail' ? { trail: b.dataset.v } : { color: b.dataset.v });
   $('shelfGrid').querySelector('[aria-checked=true]')?.focus();
 });
 $('shelfGrid').addEventListener('keydown', e => {   // flechas para moverse por el estante (radiogroup)
@@ -4734,6 +5131,7 @@ $('pilotPanel').addEventListener('submit', e => { e.preventDefault(); if (!room)
 $('roomIn').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); if (!room) join('code'); } });
 $('roomIn').addEventListener('input', () => { $('roomIn').value = $('roomIn').value.toUpperCase().replace(/[^A-Z0-9]/g, ''); });
 $('joinCodeBtn').addEventListener('click', () => { if (!room) join('code'); });
+$('watchBtn').addEventListener('click', () => { if (!room) { $('watchBtn').hidden = true; join('watch'); } });
 // crear sala: con el código escrito a mano o uno al azar (sin letras que se confunden: I, O, 0, 1)
 const randomCode = () => Array.from({ length: 5 }, () => 'ABCDEFGHJKLMNQRSTUVWXYZ23456789'[Math.floor(Math.random() * 30)]).join('');
 $('newCodeIn').addEventListener('input', () => { $('newCodeIn').value = $('newCodeIn').value.toUpperCase().replace(/[^A-Z0-9]/g, ''); });
@@ -5059,7 +5457,7 @@ $('leaveBtn').addEventListener('click', () => {
   resetLeave(); leaveMatch();
 });
 function leaveMatch() {
-  leaving = true; sceneHidden = false; endTut(); syncCaps([]); lastBk = null; resuming = null; netNote('');
+  leaving = true; sceneHidden = false; endTut(); syncCaps([]); me.watch = false; document.body.classList.remove('watching'); clearMines(); lastBk = null; resuming = null; netNote('');
   if (ws) ws.close();   // el anfitrión te quita de la sala; si eras tú el anfitrión, la sala se cierra
   closeNet();
   ws = null; me.id = null; room = null; me.alive = false; me.grab = null;
