@@ -5,7 +5,7 @@ import {
   TICK, PLAYER_R, MAX_HP, RESPAWN_MS, BLASTER, CHARGE, MOVE, SPECIES, COLORS, DEFAULT_SETTINGS, MAPS,
   HEAD, BODY, streakBuff, rotate, buildMap, buildDebris, DEBRIS, pushOut, segSphere, segAsteroids, add, sub, scale, dot, len, dist, norm, quatLookDir,
   MODES, KOTH, CTF, modeGoal, WEAPONS, ABILITIES, validLoadout, nearestSurface, FLOOR_Y, FLOOR_R, HAZ, GEYSER, geyserOn, devilPos, spinRing, throughRing,
-  XP, levelFromXp, UNLOCKS, colorLevel, CAPS, DIFFICULTY,
+  XP, levelFromXp, UNLOCKS, colorLevel, CAPS, DIFFICULTY, ALIENS, WAVES,
 } from './shared.js';
 
 const MAX_ROOMS = 20, MSG_PER_SEC = 120, MSG_BURST = 240, CHATTY_PER_SEC = 4;
@@ -54,11 +54,13 @@ function newRoom(code) {
 // ---------- equipos ----------
 const isTeamMode = room => !!(MODES[room.settings.mode] && MODES[room.settings.mode].team);
 const teamCount = (room, t) => [...room.players.values()].filter(p => p.team === t).length;
-const smallerTeam = room => (teamCount(room, 'red') <= teamCount(room, 'blue') ? 'red' : 'blue');
+const isCoop = room => !!(MODES[room.settings.mode] && MODES[room.settings.mode].coop);
+const smallerTeam = room => isCoop(room) ? 'blue' :  (teamCount(room, 'red') <= teamCount(room, 'blue') ? 'red' : 'blue');
 const enemiesOf = (room, a, b) => a !== b && (!isTeamMode(room) || !a.team || a.team !== b.team);
 // reparte: cada persona conserva su equipo si lo tiene; los bots y los que no tienen equipo igualan los dos bandos
 function balanceTeams(room) {
   if (!isTeamMode(room)) { for (const p of room.players.values()) p.team = null; return; }
+  if (isCoop(room)) { for (const p of room.players.values()) p.team = p.al ? 'red' : 'blue'; return; }
   for (const p of room.players.values()) if (!p.bot && !p.team) p.team = smallerTeam(room);
   for (const p of room.players.values()) if (p.bot) p.team = null;
   for (const p of room.players.values()) if (p.bot) p.team = smallerTeam(room);
@@ -84,7 +86,7 @@ function findPublicRoom(mode) {
   do { code = 'P' + Math.random().toString(36).slice(2, 7).toUpperCase().padEnd(5, '0'); } while (rooms.has(code));
   const room = newRoom(code);
   room.public = true;
-  Object.assign(room.settings, { mode, bots: true, maxPlayers: 8, map: MAP_IDS[Math.floor(Math.random() * MAP_IDS.length)] });
+  Object.assign(room.settings, { mode, bots: true, maxPlayers: mode === 'waves' ? 6 : 8, map: MAP_IDS[Math.floor(Math.random() * MAP_IDS.length)] });
   rooms.set(code, room);
   return room;
 }
@@ -97,9 +99,9 @@ function schedulePublicStart(room) {
 function roomInfo(room) {
   return {
     t: 'room', code: room.code, state: room.state, settings: room.settings, adminId: room.adminId, endsAt: room.endsAt,
-    results: room.results, score: room.score, winnerTeam: room.winnerTeam,
+    results: room.results, score: room.score, winnerTeam: room.winnerTeam, wave: room.wave ? { n: room.wave.n, total: WAVES.list.length, won: room.wave.won } : null,
     public: !!room.public, training: !!room.training, caps: (room.caps || []).map(c => (c.at ? [c.k] : [c.k, ...c.p.map(r2)])), startsIn: room.startsAt ? Math.max(0, room.startsAt - now()) : 0,
-    players: [...room.players.values()].map(p => ({ id: p.id, name: p.name, weapon: p.curW || (p.loadout || {}).weapon || 'blaster', species: p.species, color: p.color, accessory: p.accessory || 'none', bot: p.bot, kills: p.kills, deaths: p.deaths, assists: p.assists || 0, team: p.team || null })),
+    players: [...room.players.values()].map(p => ({ id: p.id, name: p.name, weapon: p.curW || (p.loadout || {}).weapon || 'blaster', species: p.species, color: p.color, accessory: p.accessory || 'none', bot: p.bot, kills: p.kills, deaths: p.deaths, assists: p.assists || 0, team: p.team || null, ...(p.al ? { al: p.al, mh: p.mh, sc: p.sc } : {}) })),
   };
 }
 
@@ -127,6 +129,7 @@ function addBot(room) {
 
 function fillBots(room) {
   if (room.state !== 'playing') return;
+  if (isCoop(room)) return fillAllies(room);
   const max = room.settings.maxPlayers;
   if (room.settings.bots) {
     while (room.players.size < max) spawn(room, addBot(room));
@@ -140,7 +143,7 @@ function fillBots(room) {
 
 function spawn(room, p) {
   // cada uno lleva una sola arma; los bots cambian de una vida a otra y las personas, en la Armería
-  if (p.bot) { if (p.deaths && !p.ai.dummy) p.loadout.weapon = rareWeapon(room); p.curW = p.loadout.weapon; } else if (!p.curW) p.curW = p.loadout.weapon;
+  if (p.bot) { if (p.deaths && !p.ai.dummy && !p.al) p.loadout.weapon = rareWeapon(room); p.curW = p.loadout.weapon; } else if (!p.curW) p.curW = p.loadout.weapon;
   p.dmgUntil = 0; p.lastW = null; p.stunUntil = 0; p.ammoBy = {}; p.reloadBy = {}; p.lastFireBy = {}; p.bubble = 0; p.bubbleUntil = 0;
   if (room.settings.mode === 'ctf' && p.team) {
     // cerca de su base, a un lado al azar, fuera de las rocas
@@ -162,9 +165,10 @@ function spawn(room, p) {
     const d = others.length ? Math.min(...others.map(o => dist(o.p, s))) : Math.random() * 100;
     if (d > bestD) { bestD = d; best = s; }
   }
+  if (p.al) best = alienSpot(room, others);
   p.p = [...best]; p.v = [0, 0, 0];
   p.q = quatLookDir(norm(scale(best, -1)));   // mirando al centro del mapa
-  p.hp = MAX_HP; p.alive = true; p.ammo = BLASTER.ammo; p.reloadUntil = 0; p.grab = 0; p.shield = 0; p.streak = 0;
+  p.hp = p.mh || MAX_HP; p.alive = true; p.ammo = BLASTER.ammo; p.reloadUntil = 0; p.grab = 0; p.shield = 0; p.streak = 0;
   if (p.hurtBy) p.hurtBy.clear();
   if (p.ai) { p.ai.mode = null; p.ai.modeT = 0; }
   p.spawnedAt = now();
@@ -176,9 +180,10 @@ function startMatch(room) {
   room.map = buildMap(room.settings.map);
   room.debris = buildDebris(room.map);
   room.shots.clear(); room.results = null;
-  room.endsAt = now() + room.settings.minutes * 60000;
+  room.endsAt = now() + (isCoop(room) ? WAVES.minutes : room.settings.minutes) * 60000;
   for (const p of room.players.values()) { p.kills = 0; p.deaths = 0; p.assists = 0; p.bestStreak = 0; p.mxp = 0; p.mheads = 0; p.zoneT = 0; }
   resetModeState(room);
+  room.wave = isCoop(room) ? newWaves(room) : null;
   resetHazards(room);
   resetCaps(room);
   balanceTeams(room);
@@ -193,14 +198,15 @@ function endMatch(room) {
   if (room.state !== 'playing') return;
   room.state = 'ended';
   if (isTeamMode(room)) {
+    if (room.wave) room.score = room.wave.won ? { red: 0, blue: 1 } : { red: 1, blue: 0 };
     const r = room.score.red, b = room.score.blue;
     room.winnerTeam = r > b ? 'red' : b > r ? 'blue' : 'draw';
   }
   // por equipos: primero el equipo ganador, y dentro de cada equipo por derribos
   const teamRank = t => (room.winnerTeam && room.winnerTeam !== 'draw' ? (t === room.winnerTeam ? 0 : 1) : 0);
-  room.results = [...room.players.values()]
+  room.results = [...room.players.values()].filter(p => !p.al)   // en las oleadas, solo los pilotos
     .sort((a, b) => teamRank(a.team) - teamRank(b.team) || b.kills - a.kills || a.deaths - b.deaths)
-    .map(p => ({ id: p.id, name: p.name, color: p.color, species: p.species, accessory: p.accessory || 'none', kills: p.kills, deaths: p.deaths, assists: p.assists || 0, bot: p.bot, best: p.bestStreak || 0, team: p.team || null }));
+    .map(p => ({ id: p.id, name: p.name, color: p.color, species: p.species, accessory: p.accessory || 'none', kills: p.kills, deaths: p.deaths, assists: p.assists || 0, bot: p.bot, best: p.bestStreak || 0, team: room.wave ? null : p.team || null }));
   bcast(room, roomInfo(room));
   awardMatch(room);
   clearTimeout(room.timer);
@@ -225,7 +231,7 @@ function awardMatch(room) {
     const won = team ? room.winnerTeam === p.team : !!(top && top.id === p.id);
     const parts = [['Jugar la partida', XP.play], ['En partida', p.mxp || 0], won && ['Victoria', XP.win]].filter(x => x && x[1]);
     const gain = parts.reduce((a, x) => a + x[1], 0);
-    send(p.ws, { t: 'xp', gain, parts, won, stats: { kills: p.kills, deaths: p.deaths, assists: p.assists || 0, best: p.bestStreak || 0, heads: p.mheads || 0, minutes: room.settings.minutes || 0 } });
+    send(p.ws, { t: 'xp', gain, parts, won, stats: { kills: p.kills, deaths: p.deaths, assists: p.assists || 0, best: p.bestStreak || 0, heads: p.mheads || 0, minutes: room.wave ? Math.round((now() - room.wave.t0) / 60000) : room.settings.minutes || 0 } });
   }
 }
 
@@ -237,7 +243,8 @@ function damage(room, target, amount, byId, weapon, head = false) {
   const shooter = room.players.get(byId);
   if (shooter && shooter !== target && !enemiesOf(room, shooter, target)) return;   // sin fuego amigo
   if (shooter && shooter !== target) amount *= streakBuff(shooter.streak || 0).dmg * (now() < (shooter.dmgUntil || 0) ? CAPS.dmg.mult : 1);
-  if (shooter && shooter.bot && !target.bot) amount *= diffOf(room).dmg;   // dificultad: solo cambia lo que los bots hacen a las personas
+  if (shooter && shooter.bot && !target.bot) amount *= diffOf(room).dmg * (shooter.al ? ALIENS[shooter.al].dmg : 1);   // dificultad: solo cambia lo que los bots hacen a las personas
+  if (shooter && shooter.bot && !shooter.al && target.al) amount *= 0.7;   // los bots aliados ayudan, pero no lo hacen todo
   // la burbuja de la habilidad de escudo absorbe primero
   if (target.bubble > 0 && now() < target.bubbleUntil) { const b = Math.min(target.bubble, amount); target.bubble -= b; amount -= b; if (amount <= 0) { bcast(room, { t: 'hit', id: target.id, by: byId, hp: Math.round(target.hp), sh: Math.round(target.shield || 0), dmg: 0, head: 0, bub: 1 }); return; } }
   // el escudo de racha se gasta antes que la vida
@@ -254,6 +261,7 @@ function damage(room, target, amount, byId, weapon, head = false) {
   if (target.hp <= 0) {
     target.alive = false; target.deaths++; target.respawnAt = now() + RESPAWN_MS;
     target.streak = 0; target.shield = 0;
+    const down = room.wave ? waveDeath(room, target) : 0;   // oleadas: 1 = sin vidas, fuera hasta la siguiente
     const killer = room.players.get(byId);
     let ks = 0, mk = 0, buff = null;
     if (killer && killer !== target) {
@@ -264,7 +272,7 @@ function damage(room, target, amount, byId, weapon, head = false) {
       killer.multi = now() < (killer.multiUntil || 0) ? (killer.multi || 1) + 1 : 1;
       killer.multiUntil = now() + 4000;
       ks = killer.streak; mk = killer.multi;
-      giveXp(killer, XP.kill, 'Derribo');
+      giveXp(killer, target.al ? ALIENS[target.al].xp : XP.kill, target.al === 'reina' ? 'Reina derrotada' : 'Derribo');
       if (head) { giveXp(killer, XP.head, 'Tiro a la cabeza'); killer.mheads = (killer.mheads || 0) + 1; }
       if ([3, 5, 8].includes(ks)) giveXp(killer, XP.streak, `Racha de ${ks}`);
       // al subir de nivel de racha: más daño y escudo extra
@@ -283,7 +291,7 @@ function damage(room, target, amount, byId, weapon, head = false) {
       }
       target.hurtBy.clear();
     }
-    bcast(room, { t: 'kill', k: killer && killer !== target ? killer.id : null, v: target.id, w: weapon, head: head ? 1 : 0, ks, mk, buff, sh: killer ? Math.round(killer.shield || 0) : 0, as });
+    bcast(room, { t: 'kill', k: killer && killer !== target ? killer.id : null, v: target.id, w: weapon, head: head ? 1 : 0, ks, mk, buff, sh: killer ? Math.round(killer.shield || 0) : 0, as, ...(down ? { dn: 1 } : {}) });
     bcast(room, roomInfo(room));
     if (room.flags) for (const t of ['red', 'blue']) {   // si llevaba una bandera, se le cae
       const f = room.flags[t];
@@ -319,7 +327,7 @@ function stepCaps(room) {
     const C = CAPS[c.k];
     if (c.at) { if (t >= c.at) { c.p = capPoint(room); c.at = 0; bcast(room, { t: 'cap', i, k: c.k, p: c.p.map(r2) }); } return; }
     for (const p of room.players.values()) {
-      if (!p.alive || dist(p.p, c.p) > CAPS.radius) continue;
+      if (!p.alive || p.al || dist(p.p, c.p) > CAPS.radius) continue;
       if (c.k === 'hp') { if (p.hp >= MAX_HP) continue; p.hp = Math.min(MAX_HP, p.hp + C.amount); }   // con la vida llena se queda para otro
       else if (c.k === 'shield') { if ((p.shield || 0) >= C.amount) continue; p.shield = C.amount; }
       else p.dmgUntil = t + C.ms;
@@ -331,6 +339,7 @@ function stepCaps(room) {
 }
 // un bot herido va a por vida; y si hay otra cápsula muy cerca, la coge de paso
 function capGoal(room, b) {
+  if (b.al) return null;   // los alienígenas no las usan
   let best = null, bd = 45;
   for (const c of room.caps || []) {
     if (c.at || (c.k === 'hp' ? b.hp > MAX_HP * 0.6 : c.k === 'shield' && (b.shield || 0) > 30)) continue;
@@ -451,9 +460,149 @@ function hazardSnap(room) {
   return { ts: Math.round(ts * 100) / 100, st: hz.stormOn ? 1 : 0 };
 }
 
+// ---------- oleadas: cooperativo contra alienígenas ----------
+// El equipo comparte las vidas. Al acabar una oleada todos vuelven, se curan y ganan una vida. La última es la reina.
+const pilots = room => [...room.players.values()].filter(p => !p.al);
+const aliens = room => [...room.players.values()].filter(p => p.al);
+function newWaves(room) {
+  return { n: 0, lives: WAVES.lives + humans(room).length, queue: [], rest: now() + WAVES.rest, nextAt: 0, won: false, over: 0, t0: now() };
+}
+// bots aliados: rellenan hasta WAVES.allies pilotos, y se van si entran personas
+function fillAllies(room) {
+  const max = Math.min(WAVES.allies, room.settings.maxPlayers);
+  if (room.settings.bots) while (pilots(room).length < max) spawn(room, addBot(room));
+  for (const p of pilots(room)) {
+    if (pilots(room).length <= max) break;
+    if (p.bot) { room.players.delete(p.id); bcast(room, { t: 'left', id: p.id }); }
+  }
+}
+// salen lejos de los pilotos, repartidos entre los puntos más alejados
+function alienSpot(room, rivals) {
+  const far = s => Math.min(60, ...rivals.map(o => dist(o.p, s)));
+  const list = [...room.map.spawns].sort((a, b) => far(b) - far(a)).slice(0, 5);
+  let p = add(list[Math.floor(Math.random() * list.length)], [randIn(-5, 5), randIn(-5, 5), randIn(-5, 5)]);
+  for (let k = 0; k < 20; k++) p = pushOut(room.map.asteroids, p, PLAYER_R + 2.5).p;
+  return p;
+}
+// un alienígena que lleva un rato sin ver a nadie (perdido dentro de la estación o tras una roca) salta cerca del equipo:
+// así la oleada nunca se queda parada
+function unstick(room, live, t) {
+  const ps = pilots(room).filter(p => p.alive && !p.bot);
+  if (!ps.length) return;
+  for (const a of live) {
+    if (!a.seenAt || ps.some(p => dist(p.p, a.p) < 75 && lineOfSight(room, a.p, p.p))) { a.seenAt = t; continue; }
+    if (t - a.seenAt < 10000) continue;
+    const p = ps[Math.floor(Math.random() * ps.length)];
+    for (let k = 0; k < 80; k++) {
+      const q = add(p.p, scale(norm([Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5]), 24 + Math.random() * 16));
+      if (len(q) > room.map.radius - 8 || nearestSurface(room.map.asteroids, q).d < 2 + a.sc || !lineOfSight(room, p.p, q)) continue;
+      if (room.map.floorY !== undefined && q[1] < room.map.floorY + 4) continue;
+      a.p = q; a.v = [0, 0, 0]; a.ai.mode = null; a.ai.target = null; a.ai.think = 0; a.seenAt = t; a.spawnedAt = t;
+      bcast(room, { t: 'spawn', id: a.id, p: a.p.map(r2), q: a.q, w: a.curW });
+      break;
+    }
+  }
+}
+function addAlien(room, kind) {
+  const A = ALIENS[kind], mh = Math.round(A.hp * WAVES.hp[room.settings.difficulty in WAVES.hp ? room.settings.difficulty : 'normal'] * (A.boss ? 0.5 + 0.5 * humans(room).length : 1));
+  const b = makePlayer({
+    id: nextId++, bot: true, name: A.name, species: A.species, color: A.color, accessory: A.boss ? 'crown' : 'none', al: kind, mh, hp: mh, sc: A.sc, team: 'red', curW: A.weapon,
+    ai: { target: null, wander: null, strafe: Math.random() < 0.5 ? 1 : -1, think: 0, burst: 0, skill: 0.7 + Math.random() * 0.2, speed: A.speed, dist: A.dist, rush: A.rush },
+    loadout: { weapon: A.weapon, ability: 'shield' },
+  });
+  b.specialAt = Infinity;   // sin carga ni escudo
+  room.players.set(b.id, b);
+  return b;
+}
+// saca a la vez los que quepan: primero la lista de jugadores (para que se creen los personajes) y luego dónde están
+function alienSquad(room, kinds) {
+  const list = kinds.map(k => addAlien(room, k));
+  bcast(room, roomInfo(room));
+  for (const b of list) spawn(room, b);
+}
+function startWave(room) {
+  const W = room.wave; W.n++; W.rest = 0; W.nextAt = 0;
+  const last = W.n === WAVES.list.length, k = 1 + 0.5 * (Math.max(1, humans(room).length) - 1);   // más personas, más alienígenas
+  W.queue = [];
+  for (const [kind, n] of Object.entries(WAVES.list[W.n - 1])) for (let i = 0; i < (ALIENS[kind].boss ? 1 : Math.round(n * k)); i++) W.queue.push(kind);
+  bcast(room, { t: 'wave', ev: 'start', n: W.n, count: W.queue.length, boss: last ? 1 : 0 });
+}
+// alguien ha caído en las oleadas. Devuelve 1 si se queda fuera hasta que acabe la oleada
+function waveDeath(room, p) {
+  const W = room.wave;
+  if (p.al) { p.respawnAt = 0; p.goneAt = now() + 900; return 0; }
+  if (W.over) { p.respawnAt = 0; return 1; }
+  if (p.bot) { p.respawnAt = now() + 9000; return 0; }
+  if (W.lives > 0) { W.lives--; return 0; }
+  p.respawnAt = 0;
+  return 1;
+}
+function stepWaves(room) {
+  const W = room.wave, t = now();
+  for (const a of aliens(room)) if (!a.alive && a.goneAt && t >= a.goneAt) { room.players.delete(a.id); bcast(room, { t: 'left', id: a.id }); }
+  if (W.over) { if (t >= W.over) endMatch(room); return; }
+  // derrota: todas las personas fuera y sin vidas
+  const hs = humans(room);
+  if (hs.length && hs.every(p => !p.alive && !p.respawnAt)) { W.over = t + 2500; bcast(room, { t: 'wave', ev: 'lost' }); return; }
+  if (W.rest) { if (t >= W.rest) startWave(room); return; }
+  const live = aliens(room).filter(a => a.alive);
+  unstick(room, live, t);
+  if (W.queue.length && live.length < WAVES.maxAlive && t >= W.nextAt) {
+    alienSquad(room, W.queue.splice(0, Math.min(2, WAVES.maxAlive - live.length)));
+    W.nextAt = t + 1500;
+    return;
+  }
+  const boss = aliens(room).find(a => ALIENS[a.al].boss);
+  if (boss && !boss.alive) {   // sin reina se acaba la invasión
+    W.won = true; W.over = t + 3500; W.queue = [];
+    bcast(room, { t: 'wave', ev: 'won', id: boss.id });
+    for (const a of live) { a.alive = false; a.goneAt = t + 900; bcast(room, { t: 'kill', k: null, v: a.id, w: 'la caída de la reina', head: 0, ks: 0, mk: 0, buff: null, sh: 0, as: [] }); }
+    boss.goneAt = t + 10000;
+    return;
+  }
+  if (boss) stepBoss(room, boss, t);
+  if (!W.queue.length && !live.length) {
+    W.lives++; W.rest = t + WAVES.rest;
+    bcast(room, { t: 'wave', ev: 'clear', n: W.n });
+    for (const p of pilots(room)) {
+      if (p.alive) p.hp = MAX_HP;
+      else { p.respawnAt = 0; spawn(room, p); }
+    }
+    bcast(room, roomInfo(room));
+  }
+}
+// la reina cambia de arma, suelta ráfagas en todas direcciones (avisando antes) y pide larvas al 66 % y al 33 % de vida
+function stepBoss(room, b, t) {
+  const ai = b.ai;
+  if (t - b.spawnedAt < 3000) return;
+  if (t >= (ai.swapAt || 0)) { ai.swapAt = t + 7000; const L = ['prism', 'medusa', 'blaster']; b.loadout.weapon = L[(L.indexOf(b.loadout.weapon) + 1) % L.length]; holdWeapon(room, b, b.loadout.weapon); }
+  if (!ai.volleyAt) ai.volleyAt = t + 5000;
+  if (!ai.warned && t >= ai.volleyAt - 1000) { ai.warned = true; bcast(room, { t: 'wave', ev: 'charge', id: b.id }); }
+  if (t >= ai.volleyAt) {
+    ai.warned = false; ai.volleyAt = t + (b.hp < b.mh * 0.5 ? 6000 : 8500);
+    const n = 22, tw = Math.random() * 6;
+    for (let i = 0; i < n; i++) {   // esfera de balas repartidas por igual
+      const y = 1 - 2 * (i + 0.5) / n, r = Math.sqrt(1 - y * y), a = i * 2.39996 + tw, d = [Math.cos(a) * r, y, Math.sin(a) * r];
+      const W = WEAPONS.blaster, o = add(b.p, scale(d, 2.5));
+      const s = { id: nextShot++, kind: 'b', w: 'blaster', owner: b.id, p: o, d, born: t, life: W.life * 1000, stuck: null, stuckAt: 0, stuckTo: null };
+      room.shots.set(s.id, s);
+      bcast(room, { t: 'shot', id: s.id, k: 'b', w: 'blaster', by: b.id, o: o.map(r2), d: d.map(v => Math.round(v * 1000) / 1000) });
+    }
+  }
+  for (const [k, at] of [['r1', 0.66], ['r2', 0.33]]) if (!ai[k] && b.hp < b.mh * at) {
+    ai[k] = true; bcast(room, { t: 'wave', ev: 'rage' });
+    alienSquad(room, Array(Math.min(5, 2 + humans(room).length)).fill('larva'));
+  }
+}
+function waveSnap(room) {
+  const W = room.wave, as = aliens(room), boss = as.find(a => ALIENS[a.al].boss);
+  return { w: [W.n, WAVES.list.length, W.queue.length + as.filter(a => a.alive).length, W.lives, W.rest ? Math.max(1, Math.ceil((W.rest - now()) / 1000)) : 0, boss ? Math.max(0, Math.round(boss.hp)) : 0, boss && boss.alive ? boss.mh : 0] };
+}
+
 // ---------- rey de la colina y captura de la bandera ----------
 function stepMode(room, dt) {
   const mode = room.settings.mode;
+  if (room.wave) { stepWaves(room); return; }
   if (mode === 'koth') {
     // cada 20 s la zona salta a otro sitio al azar (y nadie la controla hasta llegar)
     if (now() >= room.koth.moveAt) {
@@ -507,6 +656,7 @@ function stepMode(room, dt) {
 function modeSnap(room) {
   const m = room.settings.mode;
   if (m === 'ffa') return null;
+  if (room.wave) return waveSnap(room);
   const o = { s: [Math.floor(room.score.red), Math.floor(room.score.blue)] };
   if (m === 'koth') o.k = [room.koth.owner === 'red' ? 1 : room.koth.owner === 'blue' ? 2 : 0, room.koth.contested ? 1 : 0, room.koth.idx, Math.max(0, Math.ceil((room.koth.moveAt - now()) / 1000))];
   if (m === 'ctf' && room.flags) o.f = ['red', 'blue'].map(t => { const f = room.flags[t]; return [f.st === 'home' ? 0 : f.st === 'carried' ? 1 : 2, ...f.p.map(r2), f.carrier || 0]; });
@@ -517,12 +667,12 @@ function explode(room, shot, at, C = CHARGE, why = 'carga') {
   bcast(room, { t: 'boom', at: at.map(r2), r: C.radius, id: shot.id, ...(C === CHARGE ? {} : { w: shot.w }) });
   for (const p of room.players.values()) {
     if (!p.alive) continue;
-    const d = dist(p.p, at);
+    const d = Math.max(0, dist(p.p, at) - ((p.sc || 1) - 1));   // el jefe es más grande
     if (d > C.radius) continue;
     const k = 1 - d / C.radius;
     const dir = d > 0.01 ? norm(sub(p.p, at)) : [0, 1, 0];
     const push = scale(dir, C.push * (0.35 + 0.65 * k));
-    if (p.bot) p.v = add(p.v, push); else send(p.ws, { t: 'push', v: push.map(r2) });
+    if (p.bot) p.v = add(p.v, scale(push, 1 / (p.sc || 1))); else send(p.ws, { t: 'push', v: push.map(r2) });
     damage(room, p, C.damage * (0.25 + 0.75 * k), shot.owner, why);
   }
   for (const db of room.debris) {
@@ -619,7 +769,7 @@ function zap(room, p, o, d, W) {
   const rivals = [...room.players.values()].filter(x => x.alive && enemiesOf(room, p, x));
   const rock = segAsteroids(room.map.asteroids, o, end);
   let best = rock ? rock.t : 1, first = null;
-  for (const x of rivals) { const t = segSphere(o, end, x.p, B.radius); if (t >= 0 && t < best) { best = t; first = x; } }
+  for (const x of rivals) { const t = segSphere(o, end, x.p, B.radius * Math.max(1, x.sc || 1)); if (t >= 0 && t < best) { best = t; first = x; } }
   const pts = [o], hits = [];
   if (!first) pts.push(add(o, scale(d, B.range * best)));
   else {
@@ -649,7 +799,7 @@ function stepHole(room, s, t, dt) {
     const to = sub(s.p, p.p), d = len(to);
     if (d > H.pull || d < 1.2) continue;
     const pull = scale(to, H.force * (1 - 0.5 * d / H.pull) / d);
-    if (p.bot) p.v = add(p.v, scale(pull, dt));
+    if (p.bot) p.v = add(p.v, scale(pull, dt / (p.sc || 1)));
     else if (tick) send(p.ws, { t: 'push', v: scale(pull, 0.1).map(r2) });
   }
   for (const db of room.debris) { const to = sub(s.p, db.p), d = len(to); if (d < H.pull && d > 1) db.v = add(db.v, scale(to, H.force * 0.6 * dt / d)); }
@@ -702,8 +852,9 @@ function stepShots(room, dt) {
     let headHit = false;
     for (const o of room.players.values()) {
       if (!o.alive || o.id === s.owner) continue;
-      const tBody = segSphere(a, b, add(o.p, rotate([0, BODY.offset, 0], o.q)), BODY.radius);
-      const tHead = segSphere(a, b, add(o.p, rotate([0, HEAD.offset, 0], o.q)), HEAD.radius);
+      const k = o.sc || 1;   // los alienígenas pueden ser más grandes o más pequeños
+      const tBody = segSphere(a, b, add(o.p, rotate([0, BODY.offset * k, 0], o.q)), BODY.radius * k);
+      const tHead = segSphere(a, b, add(o.p, rotate([0, HEAD.offset * k, 0], o.q)), HEAD.radius * k);
       const isHead = tHead >= 0 && (tBody < 0 || tHead <= tBody);
       const tt = isHead ? tHead : tBody;
       if (tt >= 0 && tt < bestT) { bestT = tt; hitP = o; hitD = null; headHit = isHead; }
@@ -791,8 +942,8 @@ function stepBot(room, b, dt) {
     ai.mode = null; b.grab = 0; ai.tacticCool = 2 + Math.random() * 3;
   }
   ai.tacticCool = Math.max(0, (ai.tacticCool || 0) - dt);
-  if (!ai.mode && target && ai.tacticCool <= 0) {
-    if (b.hp < MAX_HP * 0.45 && Math.random() < dt * 1.5) {
+  if (!ai.mode && target && ai.tacticCool <= 0 && !ai.rush) {
+    if (b.hp < (b.mh || MAX_HP) * 0.45 && Math.random() < dt * 1.5) {
       const spot = coverSpot(room, b, target);
       if (spot) { ai.mode = 'cover'; ai.cover = spot; ai.modeT = 2.5 + Math.random() * 2; }
     } else if (Math.random() < dt * 0.6) {
@@ -824,10 +975,10 @@ function stepBot(room, b, dt) {
   } else if (target) {
     const to = sub(target.p, b.p), d = len(to), dir = scale(to, 1 / (d || 1));
     const side = norm(crossV(dir, [0, 1, 0]));
-    const [near, far] = BOT_DIST[b.loadout.weapon] || [14, 28];   // cada arma se pelea a su distancia
+    const [near, far] = ai.dist || BOT_DIST[b.loadout.weapon] || [14, 28];   // cada arma se pelea a su distancia
     const radial = d > far ? 1 : d < near ? -1 : 0;
     want = add(scale(dir, radial * 12), scale(side, ai.strafe * 9));
-  } else {
+  } else if (ai.wander) {
     want = scale(norm(sub(ai.wander, b.p)), 11);
   }
   if (goal && ai.mode !== 'grab') {
@@ -836,6 +987,7 @@ function stepBot(room, b, dt) {
     else want = scale(b.v, -2);   // ya ha llegado: se frena
     if (ai.mode === 'cover') ai.mode = null;
   }
+  if (want && ai.speed) want = scale(want, ai.speed / 14);
   if (want) {
     // esquivar asteroides cercanos (menos cuando busca cobertura pegado a uno)
     if (ai.mode !== 'cover') for (const a of room.map.asteroids) {
@@ -848,9 +1000,9 @@ function stepBot(room, b, dt) {
     b.v = add(b.v, dl > acc ? scale(dv, acc / dl) : dv);
     b.thrust = dl > 1 ? 1 : 0;
     b.v = scale(b.v, Math.max(0, 1 - MOVE.drag * dt));
-    const sp = len(b.v); if (sp > 14) b.v = scale(b.v, 14 / sp);
+    const sp = len(b.v), top = ai.speed || 14; if (sp > top) b.v = scale(b.v, top / sp);
     b.p = add(b.p, scale(b.v, dt));
-    const po = pushOut(room.map.asteroids, b.p, PLAYER_R);
+    const po = pushOut(room.map.asteroids, b.p, PLAYER_R * Math.max(1, b.sc || 1));
     if (po.n) { b.p = po.p; const vn = dot(b.v, po.n); if (vn < 0) b.v = sub(b.v, scale(po.n, vn * 1.3)); }
     const l = len(b.p); if (l > room.map.radius) { b.p = scale(b.p, room.map.radius / l); b.v = scale(b.v, 0.5); }
   }
@@ -868,7 +1020,7 @@ function stepBot(room, b, dt) {
     // fallan bastante, y más de lejos; agarrados a una roca apuntan algo mejor
     const err = (0.1 + (1 - ai.skill) * 0.3 + d * 0.003) * (b.grab ? 0.7 : 1) * diffOf(room).err;
     const dir = norm(add(norm(sub(lead, b.p)), [(Math.random() - 0.5) * err, (Math.random() - 0.5) * err, (Math.random() - 0.5) * err]));
-    const muzzle = add(b.p, scale(dir, 1.2));
+    const muzzle = add(b.p, scale(dir, 1.2 * Math.min(2.6, b.sc || 1)));
     if (reach && (ai.burst > 0 || (ai.cool <= 0 && Math.random() < dt * 1.2))) {
       if (ai.burst <= 0) ai.burst = 3 + Math.floor(Math.random() * 5);
       if (fire(room, b, 'b', muzzle, dir, w)) {
@@ -886,6 +1038,12 @@ function stepBot(room, b, dt) {
 function botGoal(room, b) {
   const mode = room.settings.mode, ai = b.ai;
   if (!b.team) return null;
+  if (room.wave) {   // oleadas: sin nadie a la vista, va a por el rival más cercano
+    if (room.players.get(ai.target)?.alive) return null;
+    let best = null, bd = Infinity;
+    for (const o of room.players.values()) if (o.alive && enemiesOf(room, o, b)) { const d = dist(o.p, b.p); if (d < bd) { bd = d; best = o.p; } }
+    return best;
+  }
   if (ai.role === undefined) ai.role = Math.random() < 0.6 ? 'attack' : 'defend';
   if (mode === 'koth') {
     if (ai.role === 'defend' && Math.random() < 0.002) ai.role = 'attack';
@@ -995,12 +1153,12 @@ export function hostConnection(ws) {
         if (Number.isFinite(s.killTarget)) S.killTarget = Math.max(5, Math.min(50, Math.round(s.killTarget)));
         if (Number.isFinite(s.minutes)) S.minutes = Math.max(2, Math.min(20, Math.round(s.minutes)));
         if (MAPS[s.map]) S.map = s.map;
-        if (MODES[s.mode] && s.mode !== S.mode) { S.mode = s.mode; balanceTeams(room); }
+        if (MODES[s.mode] && s.mode !== S.mode) { S.mode = s.mode; for (const p of room.players.values()) p.team = null; balanceTeams(room); }
         bcast(room, roomInfo(room));
         break;
       }
       case 'team':   // cambiarse de equipo en el lobby
-        if (room.state !== 'lobby' || !isTeamMode(room) || !['red', 'blue'].includes(m.team)) break;
+        if (room.state !== 'lobby' || !isTeamMode(room) || isCoop(room) || !['red', 'blue'].includes(m.team)) break;
         me.team = m.team;
         bcast(room, roomInfo(room));
         break;

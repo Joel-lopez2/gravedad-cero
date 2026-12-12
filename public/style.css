@@ -116,7 +116,7 @@ output { font: 400 19px var(--display); color: var(--crystal); }
 .ltext small { font: 500 14px var(--body); color: #c3d3f5; }
 .lgo { font: 600 14px var(--body); color: #6ff3ff; }
 
-#matchPanel { right: 32px; top: 96px; width: min(330px, 28vw); max-height: calc(100% - 230px); overflow: auto; }
+#matchPanel { right: 32px; top: 96px; width: min(330px, 28vw); max-height: calc(100% - 165px); overflow: auto; }
 #matchPanel input { background: rgba(5, 9, 30, .55); border-color: rgba(190, 225, 255, .25); text-transform: uppercase; letter-spacing: .12em; font-family: var(--display); }
 #roster { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 4px; }
 #roster li { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 12px; background: rgba(5, 9, 30, .4); font: 500 16px var(--body); }
@@ -563,7 +563,7 @@ tr.me td { color: var(--warm); }
 .kind button { font: 400 15px/1.1 var(--display); padding: 9px 6px; border-radius: 10px; background: transparent; color: #c3d3f5; border: 0; box-shadow: none; transition: background .15s, color .15s; }
 .kind button[aria-checked="true"] { background: linear-gradient(160deg, #6ff3ff, #3aa8e0); color: #06122e; }
 .kind button:focus-visible, .modeCard:focus-visible { outline: 2px solid var(--crystal); outline-offset: 2px; }
-#modeCards { display: grid; gap: 6px; margin-bottom: 4px; }
+#modeCards { display: grid; gap: 5px; margin-bottom: 4px; }
 .modeCard { display: grid; gap: 1px; text-align: left; padding: 9px 12px; border-radius: 12px; background: rgba(5, 9, 30, .45); border: 1px solid rgba(190, 225, 255, .18); color: #fff; box-shadow: none; transition: border-color .15s, background .15s; }
 .modeCard b { font: 400 17px/1.1 var(--display); }
 .modeCard small { font: 500 13px var(--body); color: #c3d3f5; }
@@ -667,7 +667,7 @@ input:focus-visible, select:focus-visible { border-color: var(--ion); box-shadow
 .kind { border-radius: 0; background: rgba(4, 8, 20, .7); border-color: var(--line); }
 .kind button { border-radius: 0; font: 400 14px var(--display); }
 .kind button[aria-checked="true"] { background: var(--ion); color: #04121f; }
-.modeCard { border-radius: 0; background: rgba(4, 8, 20, .55); border: 1px solid rgba(159, 179, 214, .2); padding: 9px 12px 9px 14px; }
+.modeCard { border-radius: 0; background: rgba(4, 8, 20, .55); border: 1px solid rgba(159, 179, 214, .2); padding: 6px 12px 6px 14px; }
 .modeCard b { font: 400 15px var(--display); }
 .modeCard small { font-size: 12.5px; color: var(--muted); }
 .modeCard[aria-checked="true"] { background: rgba(99, 230, 255, .1); border-color: var(--ion); box-shadow: none; }
@@ -1024,3 +1024,17 @@ body.touch #tut { z-index: 13; }
 @media (max-width: 700px) { .armory { grid-template-columns: 1fr 1fr; } .armory .tile { grid-template-columns: minmax(0, 1fr); } .armory .pic { display: none; } }
 .armory .stats i { font-style: normal; color: var(--ion); font-size: 10px; letter-spacing: 0; }
 .armory .tile[aria-checked=true]::after { right: 4px; top: 4px; transform: scale(.7); transform-origin: right top; }
+
+/* ---------- oleadas: datos bajo el reloj y vida de la reina ---------- */
+#waveBox:not([hidden]) { display: flex; gap: 14px; justify-content: center; align-items: baseline; margin-top: 5px; padding-top: 5px; border-top: 1px solid rgba(169, 205, 230, .25); white-space: nowrap; }
+#waveBox b { font: 400 15px var(--hud); color: #fff; }
+#waveBox span { font: 600 13px var(--hudtext); color: #cfe3f5; font-variant-numeric: tabular-nums; }
+#bossBar { position: absolute; left: 50%; top: 112px; transform: translateX(-50%); width: min(460px, 56vw); text-align: center; pointer-events: none; }
+#bossBar[hidden] { display: none; }
+#bossBar b { font: 400 17px var(--hud); color: #f3e6ff; text-shadow: 0 1px 6px #000, 0 0 14px #8b3dff; }
+.bossTrack { height: 12px; margin-top: 4px; background: rgba(10, 4, 24, .75); border: 1px solid #b887ff; overflow: hidden; }
+#bossFill { display: block; height: 100%; background: linear-gradient(90deg, #7a2bff, #ff5dd0); transform-origin: left; transition: transform .15s linear; }
+@media (max-height: 480px), (max-width: 640px) {
+  #waveBox:not([hidden]) { gap: 8px; } #waveBox b { font-size: 13px; } #waveBox span { font-size: 11.5px; }
+  #bossBar { top: 88px; width: 46vw; } #bossBar b { font-size: 13px; } .bossTrack { height: 8px; }
+}

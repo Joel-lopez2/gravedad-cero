@@ -5,7 +5,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
-  PLAYER_R, MAX_HP, RESPAWN_MS, BLASTER, CHARGE, MOVE, WEAPONS, ABILITIES, validLoadout, UNLOCKS, colorLevel, levelFromXp, xpForLevel, SPECIES, SPECIES_NAMES, COLORS, MAPS, MODES, TEAMS, modeGoal,
+  PLAYER_R, MAX_HP, RESPAWN_MS, BLASTER, CHARGE, MOVE, WEAPONS, ABILITIES, validLoadout, UNLOCKS, colorLevel, levelFromXp, xpForLevel, SPECIES, SPECIES_NAMES, COLORS, MAPS, MODES, TEAMS, WAVES, modeGoal,
   buildMap, buildDebris, FLOOR_Y, FLOOR_R, HAZ, GEYSER, geyserOn, devilPos, spinRing, throughRing, pushOut, nearestSurface, segSphere, segAsteroids, mulberry32, streakBuff, HEAD, BODY, AIM_MAGNET, XP, CAPS, DIFFICULTY,
 } from './shared.js';
 import * as S from './sfx.js';
@@ -1191,7 +1191,7 @@ function prepProp(scene) {
 // vuelve a crear los personajes cuando llegan los modelos de arma y jetpack
 function refreshAvatars() {
   if (me.avatar) { const a = me.avatar; disposeAvatar(a); me.avatar = makeAvatar(a.species, a.color, null, a.accessory); Object.assign(me.avatar, { species: a.species, color: a.color, accessory: a.accessory }); me.avatar.root.visible = a.root.visible; }
-  for (const o of others.values()) { const vis = o.av.root.visible; disposeAvatar(o.av); o.av = makeAvatar(o.info.species, o.info.color, o.info.name, o.info.accessory); o.av.root.visible = vis; }
+  for (const o of others.values()) { const vis = o.av.root.visible; disposeAvatar(o.av); o.av = makeAvatar(o.info.species, o.info.color, o.info.name, o.info.accessory); o.av.root.visible = vis; o.av.root.scale.setScalar(o.info.sc || 1); }
   if (previewAv) { disposeAvatar(previewAv); previewAv = null; }
 }
 // Prepara un modelo para que encaje en una esfera de radio 1 (la misma esfera con la que se choca):
@@ -2014,6 +2014,7 @@ function onMsg(m) {
     case 'abil': { const av = m.id === me.id ? me.avatar : others.get(m.id)?.av; if (av) av.shieldUntil = performance.now() + m.ms; if (m.id === me.id) showBanner('Escudo activado', 'Absorbe daño unos segundos'); break; }
     case 'pos': if (me.alive) { me.pos.set(...m.p); me.vel.set(0, 0, 0); lastGoodPos.copy(me.pos); } break;   // el servidor corrige un movimiento imposible
     case 'zone': onZone(m); break;
+    case 'wave': onWave(m); break;
     case 'push':
       if (me.alive) { me.vel.add(new THREE.Vector3(...m.v)); me.coastUntil = performance.now() + 1200; if (me.grab) releaseGrab(); }
       break;
@@ -2036,14 +2037,14 @@ function onRoom(m) {
   room = m;
   syncCaps(m.state === 'playing' ? m.caps : []);
   syncMap();
-  if (m.state === 'lobby' || m.state === 'ended') modeState = m.score && MODES[m.settings.mode]?.team ? { s: [Math.floor(m.score.red), Math.floor(m.score.blue)] } : null;
+  if (m.state === 'lobby' || m.state === 'ended') modeState = m.score && MODES[m.settings.mode]?.team && !MODES[m.settings.mode].coop ? { s: [Math.floor(m.score.red), Math.floor(m.score.blue)] } : null;
   // avatares remotos: crear / actualizar
   for (const p of m.players) {
     if (p.id === me.id) continue;
     let o = others.get(p.id);
     if (o && (o.info.species !== p.species || o.info.color !== p.color || o.info.accessory !== p.accessory)) { disposeAvatar(o.av); others.delete(p.id); o = null; }
     if (!o) {
-      const av = makeAvatar(p.species, p.color, p.name, p.accessory); av.root.visible = false;
+      const av = makeAvatar(p.species, p.color, p.name, p.accessory); av.root.visible = false; av.root.scale.setScalar(p.sc || 1);
       others.set(p.id, { av, buf: [], hp: MAX_HP, alive: false, thrust: 0, grab: 0, info: p });
     } else o.info = p;
   }
@@ -2478,7 +2479,7 @@ function onKill(m) {
   const victimPos = m.v === me.id ? me.pos.clone() : others.get(m.v)?.av.root.position.clone();
   if (victimPos) { K.FX.poof(game, victimPos, { color: '#dcefff', size: 1.4 }); burst(victimPos, { count: 24, speed: 9, size: 0.5, gravity: 0, color: ['#6ff3ff', '#ffffff'], up: 0 }); }
   if (m.v === me.id) {
-    me.alive = false; me.killedBy = killer ? killer.name : null; me.respawnAt = performance.now() + RESPAWN_MS;
+    me.alive = false; me.killedBy = killer ? killer.name : null; me.respawnAt = performance.now() + RESPAWN_MS; me.down = !!m.dn;
     me.killerId = m.k && m.k !== me.id ? m.k : null; specCam = null;   // mientras reapareces, ves la partida de quien te ha derribado
     if (me.avatar) me.avatar.root.visible = false;
     if (me.grab) me.grab = null;
@@ -2800,9 +2801,10 @@ function aimPoint() {
   if (junk && junk.t < bestT) bestT = junk.t;
   for (const o of others.values()) {
     if (!o.alive) continue;
+    const sc = o.info?.sc || 1;
     for (const [off, r] of [[HEAD.offset, HEAD.radius], [BODY.offset, BODY.radius]]) {
-      const c = o.av.root.position.clone().add(new THREE.Vector3(0, off, 0).applyQuaternion(o.av.root.quaternion));
-      const t = segSphere(origin.toArray(), far.toArray(), c.toArray(), r);
+      const c = o.av.root.position.clone().add(new THREE.Vector3(0, off * sc, 0).applyQuaternion(o.av.root.quaternion));
+      const t = segSphere(origin.toArray(), far.toArray(), c.toArray(), r * sc);
       if (t >= 0 && t < bestT) bestT = t;
     }
   }
@@ -2819,7 +2821,7 @@ function magnetPoint() {
   for (const o of others.values()) {
     if (!o.alive || !isEnemy(o)) continue;
     for (const off of [HEAD.offset, BODY.offset]) {
-      const c = o.av.root.position.clone().add(new THREE.Vector3(0, off, 0).applyQuaternion(o.av.root.quaternion));
+      const c = o.av.root.position.clone().add(new THREE.Vector3(0, off * (o.info?.sc || 1), 0).applyQuaternion(o.av.root.quaternion));
       const to = c.clone().sub(cam.position), d = to.length();
       if (d > AIM_MAGNET.range) continue;
       const ang = to.angleTo(ray) * Math.min(1, 12 / d + 0.5);   // de cerca el ángulo pesa menos (el cuerpo ocupa más)
@@ -2915,7 +2917,7 @@ function rivalUnderCrosshair(margin) {
   let best = null, bestT = Math.min(rock ? rock.t : 1, junk ? junk.t : 1);
   for (const [id, o] of others) {
     if (!o.alive || !isEnemy(o)) continue;   // la ayuda al apuntar y la mira roja solo con rivales
-    const t = segSphere(origin, far, o.av.root.position.toArray(), PLAYER_R + margin);
+    const t = segSphere(origin, far, o.av.root.position.toArray(), PLAYER_R * (o.info?.sc || 1) + margin);
     if (t >= 0 && t < bestT) { bestT = t; best = id; }
   }
   return best;
@@ -3061,7 +3063,7 @@ game.update((dt) => {
     // los rivales, el triángulo rojo de siempre y solo si se les ve
     const ally = isTeamRoom() && o.info && !isEnemy(o);
     if (ally && !o.av.allyTag && o.info.name) { o.av.allyTag = nameTag(o.info.name, '#7dff9e'); o.av.allyTag.position.y = 1.75; o.av.root.add(o.av.allyTag); }
-    if (o.av.marker) { o.av.marker.visible = ally ? o.alive && d < 220 : seen; o.av.marker.material = ally ? allyMarkerMat() : markerMat(); o.av.marker.scale.set(ally ? 0.03 : 0.026, ally ? 0.03 : 0.022, 1); }
+    if (o.av.marker) { o.av.marker.visible = ally ? o.alive && d < 220 : seen || (o.alive && lastAliens()); o.av.marker.material = ally ? allyMarkerMat() : markerMat(); o.av.marker.scale.set(ally ? 0.03 : 0.026, ally ? 0.03 : 0.022, 1); }
     // los rivales, siempre en rojo (también su nombre), en todos los modos
     if (!ally && !o.av.enemyTag && o.info && o.info.name) { o.av.enemyTag = nameTag(o.info.name, enemyColor()); o.av.root.add(o.av.enemyTag); }
     if (o.av.tag) o.av.tag.visible = false;
@@ -3158,7 +3160,7 @@ game.lateUpdate((dt) => {
   const spec = !me.alive && me.killerId ? others.get(me.killerId) : null;
   if (spec && spec.alive) {
     const q = spec.av.root.quaternion, pos = spec.av.root.position;
-    const want = new THREE.Vector3(0.9, 1.1, 4.6).applyQuaternion(q).add(pos);
+    const want = new THREE.Vector3(0.9, 1.1, 4.6).multiplyScalar(Math.max(1, spec.info.sc || 1)).applyQuaternion(q).add(pos);
     const wall = segAsteroids(ROCKS, pos.toArray(), want.toArray());
     if (wall) want.lerpVectors(pos, want, Math.max(0, wall.t - 0.12));
     if (!specCam) specCam = { p: cam.position.clone(), q: cam.quaternion.clone() };
@@ -3483,9 +3485,9 @@ const arrowEls = [];
 function renderArrows() {
   const cam = game.camera, list = [];
   if (me.alive) for (const o of others.values()) {
-    if (!o.alive) continue;
+    if (!o.alive || (isCoop() && !isEnemy(o))) continue;
     const d = o.av.root.position.distanceTo(me.pos);
-    if (d < 70) list.push([d, o]);
+    if (d < (lastAliens() ? 250 : 70)) list.push([d, o]);
   }
   list.sort((a, b) => a[0] - b[0]);
   let n = 0;
@@ -3500,7 +3502,7 @@ function renderArrows() {
     const px = innerWidth / 2 + Math.cos(a) * innerWidth * 0.43, py = innerHeight / 2 - Math.sin(a) * innerHeight * 0.4;
     e.style.left = `${px - 11}px`; e.style.top = `${py - 11}px`;
     e.style.transform = `rotate(${Math.PI / 2 - a}rad)`;
-    e.style.opacity = String(0.45 + 0.55 * (1 - d / 70));
+    e.style.opacity = String(0.45 + 0.55 * Math.max(0, 1 - d / 70));
     e.hidden = false;
   }
   for (let i = n; i < arrowEls.length; i++) arrowEls[i].hidden = true;
@@ -3515,7 +3517,7 @@ function renderAttacker(now) {
   $('atkDot').style.background = o.info.color;
   $('atkName').textContent = o.info.name;
   const hp = o.alive ? Math.max(0, o.hp) : 0;
-  $('atkFill').style.transform = `scaleX(${hp / MAX_HP})`;
+  $('atkFill').style.transform = `scaleX(${hp / (o.info.mh || MAX_HP)})`;
   $('atkHp').textContent = o.alive ? Math.ceil(hp) : 'derribado';
 }
 
@@ -3552,7 +3554,7 @@ function renderScreens() {
     $('codeBox').hidden = !!room.public; $('codeVal').textContent = room.code;
     const humansIn = room.players.filter(p => !p.bot).length;
     $('rosterHead').innerHTML = `Jugadores <span>${humansIn} / ${room.settings.maxPlayers}</span>`;
-    const teamed = MODES[room.settings.mode]?.team;
+    const teamed = MODES[room.settings.mode]?.team && !isCoop();
     const order = teamed ? [...room.players].sort((a, b) => (a.team || '').localeCompare(b.team || '')) : room.players;
     $('roster').innerHTML = order.map(p => `<li class="${teamed && p.team ? 'teamed' : ''}" style="${teamed && p.team ? `--t:${TEAMS[p.team].color}` : ''}"><span class="dot" style="background:${p.color}"></span>${esc(p.name)}<span class="tag">${SPECIES_NAMES[p.species] || ''}${p.id === room.adminId ? ' · admin' : ''}</span>${teamed && p.team ? `<span class="teamChip" style="--t:${TEAMS[p.team].color}">${TEAMS[p.team].name}</span>` : ''}</li>`).join('');
     $('teamBox').hidden = !teamed;
@@ -3560,17 +3562,18 @@ function renderScreens() {
     const admin = room.adminId === me.id, s = room.settings;
     $('settingsBox').hidden = !admin; $('setMap').disabled = !admin;
     $('setMode').value = s.mode || 'ffa';
+    $('killRow').hidden = $('minRow').hidden = isCoop();   // en las oleadas no se gana por derribos ni por tiempo
     $('setDiff').value = s.difficulty || 'normal'; $('setDiff').disabled = !s.bots; $('setCaps').checked = s.caps !== false;
     $('setBots').checked = s.bots; $('setMax').value = s.maxPlayers; $('setKills').value = s.killTarget; $('setMin').value = s.minutes; $('setMap').value = s.map;
     $('maxOut').textContent = s.maxPlayers; $('killOut').textContent = s.killTarget; $('minOut').textContent = s.minutes + ' min';
     $('mapName').textContent = MAPS[s.map].name;
     $('mapImg').alt = `Vista del mapa ${MAPS[s.map].name} desde arriba`;
     $('settingsRead').textContent = admin ? '' :
-      `${MODES[s.mode || 'ffa'].name} · hasta ${s.maxPlayers} jugadores${s.bots ? ` (bots en ${(DIFFICULTY[s.difficulty] || DIFFICULTY.normal).name.toLowerCase()})` : ' (sin bots)'} · ${modeGoal(s).text.toLowerCase()} · ${s.minutes} min`;
+      `${MODES[s.mode || 'ffa'].name} · hasta ${s.maxPlayers} jugadores${s.bots ? ` (bots en ${(DIFFICULTY[s.difficulty] || DIFFICULTY.normal).name.toLowerCase()})` : ' (sin bots)'} · ${modeGoal(s).text.toLowerCase()} · ${isCoop() ? WAVES.minutes : s.minutes} min`;
     if (room.public) { updatePublicCountdown(); return; }
     btn.disabled = !admin; btn.textContent = admin ? 'Empezar' : 'Esperando al admin';
     $('playHint').textContent = admin
-      ? `${room.players.length} en la sala${s.bots ? ` · los bots rellenan hasta ${s.maxPlayers}` : ''}`
+      ? `${room.players.length} en la sala${s.bots ? ` · los bots rellenan hasta ${isCoop() ? WAVES.allies : s.maxPlayers}` : ''}`
       : 'El admin empezará la partida.';
   } else if (room.state === 'playing') {
     show('hud');
@@ -3581,9 +3584,13 @@ function renderScreens() {
     $('rMap').textContent = `Informe de combate · ${MAPS[room.settings.map]?.name || ''}`;
     const r = room.results || [];
     const meIdx = r.findIndex(p => p.id === me.id), mine = r[meIdx];
-    const wt = room.winnerTeam, teamGame = MODES[room.settings.mode]?.team;
-    const won = teamGame ? wt === mine?.team : meIdx === 0;
-    if (teamGame) {
+    const wt = room.winnerTeam, teamGame = MODES[room.settings.mode]?.team && !isCoop();
+    const won = isCoop() ? !!room.wave?.won : teamGame ? wt === mine?.team : meIdx === 0;
+    if (isCoop()) {
+      const w = room.wave || { n: 0, total: 0 };
+      $('winner').textContent = won ? '¡Victoria!' : 'Derrota';
+      $('resultsSub').textContent = won ? `Habéis superado las ${w.total} oleadas y derrotado a la Reina abisal.` : `Habéis llegado a la oleada ${w.n} de ${w.total}.`;
+    } else if (teamGame) {
       const sc = room.score || { red: 0, blue: 0 };
       $('winner').textContent = wt === 'draw' ? 'Empate' : won ? '¡Victoria!' : `Gana el equipo ${teamName(wt)}`;
       $('resultsSub').textContent = `${MODES[room.settings.mode].name}: Rojo ${Math.floor(sc.red)} – ${Math.floor(sc.blue)} Azul${mine ? ` · tu equipo: ${teamName(mine.team)}` : ''}`;
@@ -3608,13 +3615,16 @@ function renderScreens() {
 
 function renderBoard() {
   if (!room) return;
-  const ps = [...room.players].sort((a, b) => (a.team || '').localeCompare(b.team || '') || b.kills - a.kills || a.deaths - b.deaths);
+  const ps = room.players.filter(p => !p.al).sort((a, b) => (a.team || '').localeCompare(b.team || '') || b.kills - a.kills || a.deaths - b.deaths);
   $('boardTable').innerHTML = '<tr><th>Jugador</th><th class="n">Derribos</th><th class="n">Asist.</th><th class="n">Caídas</th></tr>' +
-    ps.map(p => `<tr class="${p.id === me.id ? 'me' : ''}"><td>${p.team ? `<span class="teamChip" style="--t:${TEAMS[p.team].color};margin:0 8px 0 0">${TEAMS[p.team].name}</span>` : ''}<span class="dot" style="background:${p.color};vertical-align:middle;margin-right:8px"></span>${esc(p.name)}${p.bot ? ' <small>(bot)</small>' : ''}</td><td class="n">${p.kills}</td><td class="n">${p.assists || 0}</td><td class="n">${p.deaths}</td></tr>`).join('');
+    ps.map(p => `<tr class="${p.id === me.id ? 'me' : ''}"><td>${p.team && !isCoop() ? `<span class="teamChip" style="--t:${TEAMS[p.team].color};margin:0 8px 0 0">${TEAMS[p.team].name}</span>` : ''}<span class="dot" style="background:${p.color};vertical-align:middle;margin-right:8px"></span>${esc(p.name)}${p.bot ? ' <small>(bot)</small>' : ''}</td><td class="n">${p.kills}</td><td class="n">${p.assists || 0}</td><td class="n">${p.deaths}</td></tr>`).join('');
 }
 
 // ============================================================ modos de juego y equipos (cliente)
 const isTeamRoom = () => !!(room && MODES[room.settings.mode] && MODES[room.settings.mode].team);
+// en las oleadas, los tres últimos alienígenas se marcan aunque estén detrás de una roca
+const lastAliens = () => isCoop() && !!modeState?.w && modeState.w[2] <= 3;
+const isCoop = () => !!(room && MODES[room.settings.mode]?.coop);
 const teamOfId = id => (room && room.players.find(p => p.id === id)?.team) || null;
 const myTeam = () => teamOfId(me.id);
 const isEnemy = o => !isTeamRoom() || !o.info || !o.info.team || o.info.team !== myTeam();
@@ -3719,8 +3729,16 @@ game.update(dt => {
 
 // ---- marcador del HUD ----
 function updateTeamHud() {
+  // oleadas: en qué oleada vais, cuántos alienígenas quedan, las vidas del equipo y la vida de la reina
+  const wv = isCoop() && modeState && modeState.w;
+  $('waveBox').hidden = !wv; $('bossBar').hidden = !(wv && wv[6]);
+  if (wv) {
+    const [n, total, left, lives, rest, bhp, bmax] = wv;
+    $('waveBox').innerHTML = `<b>${n ? (n === total ? 'Oleada final' : `Oleada ${n} de ${total}`) : 'Preparaos'}</b><span>${rest ? `Siguiente en ${rest} s` : `${left} ${left === 1 ? 'alienígena' : 'alienígenas'}`}</span><span>${lives} ${lives === 1 ? 'vida' : 'vidas'}</span>`;
+    if (bmax) $('bossFill').style.transform = `scaleX(${bhp / bmax})`;
+  }
   const box = $('teamScore');
-  if (!isTeamRoom() || !modeState) { box.hidden = true; return; }
+  if (!isTeamRoom() || isCoop() || !modeState) { box.hidden = true; return; }
   box.hidden = false;
   $('scRed').textContent = modeState.s[0]; $('scBlue').textContent = modeState.s[1];
   const mt = myTeam();
@@ -3753,6 +3771,22 @@ function onZone(m) {
   const txt = m.moved ? 'La zona cambia de sitio' : m.owner ? `El equipo ${teamName(m.owner)} controla la zona` : 'La zona queda libre';
   const li = document.createElement('li'); li.textContent = txt; li.className = 'ev';
   $('feed').prepend(li); setTimeout(() => li.remove(), 5000);
+}
+// avisos de las oleadas
+const colorsWave = ['#b46bff', '#ff5dd0', '#ffffff'];
+function onWave(m) {
+  if (m.ev === 'start') {
+    showBanner(m.boss ? '¡Llega la Reina abisal!' : `Oleada ${m.n}`, m.boss ? 'Es la última: derrotadla entre todos' : `${m.count} alienígenas en camino`, true);
+    if (m.boss) { S.play('meteor'); shakeCam(0.3); }
+  } else if (m.ev === 'clear') { showBanner(`Oleada ${m.n} superada`, 'Una vida más y todo el equipo curado'); S.play('win'); }
+  else if (m.ev === 'rage') { showBanner('La reina llama a sus larvas', 'Cuidado con la espalda'); S.play('streak'); }
+  else if (m.ev === 'charge') {   // aviso de que va a soltar la ráfaga: se ilumina y suena
+    const o = others.get(m.id); if (!o) return;
+    const p = o.av.root.position;
+    for (let i = 0; i < 4; i++) setTimeout(() => burst(p.clone(), { count: 26, speed: 6 + i * 2, size: 0.9, life: 0.6, gravity: 0, color: colorsWave, up: 0 }), i * 220);
+    S.play('beep', ...spatial(p, 120));
+  } else if (m.ev === 'won') { showBanner('¡La reina ha caído!', 'Habéis ganado', true); shakeCam(0.4); S.play('boom'); const o = others.get(m.id); if (o) { const p = o.av.root.position.clone(); for (let i = 0; i < 5; i++) setTimeout(() => burst(p.clone().add(new THREE.Vector3((Math.random() - 0.5) * 5, (Math.random() - 0.5) * 5, (Math.random() - 0.5) * 5)), { count: 60, speed: 16, size: 1.1, life: 1.1, gravity: 0, color: colorsWave, up: 0 }), i * 260); } }
+  else if (m.ev === 'lost') showBanner('Equipo derribado', 'No quedan vidas', true);
 }
 // cambiarse de equipo en el lobby
 $('teamBtn').addEventListener('click', () => { const t = myTeam(); sendMsg({ t: 'team', team: t === 'red' ? 'blue' : 'red' }); });
@@ -3858,7 +3892,7 @@ function updateHUD(now) {
   ch.style.setProperty('--spread', settings.crossDynamic ? spread.toFixed(3) : '0');
   const secs = Math.max(0, Math.ceil((room.endsAt - Date.now()) / 1000));
   $('clock').textContent = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
-  const top = [...room.players].sort((a, b) => b.kills - a.kills).slice(0, 3);
+  const top = room.players.filter(p => !p.al).sort((a, b) => b.kills - a.kills).slice(0, 3);
   const rows = top.some(p => p.id === me.id) ? top : [...top.slice(0, 2), room.players.find(p => p.id === me.id)].filter(Boolean);
   $('leaders').innerHTML = rows.map(p => `<li class="${p.id === me.id ? 'me' : ''}"><span class="dot" style="background:${p.color}"></span>${esc(p.name)}<span class="k">${p.kills}</span></li>`).join('');
   let hint = '';
@@ -3873,7 +3907,7 @@ function updateHUD(now) {
     $('deathBy').textContent = me.killedBy ? `Te ha derribado ${me.killedBy}` : 'Te has estrellado';
     $('deathWatch').hidden = !(me.killerId && others.get(me.killerId)?.alive);
     $('deathWatch').textContent = me.killedBy ? `Viendo a ${me.killedBy}` : '';
-    $('deathIn').textContent = `Reapareces en ${Math.max(0, Math.ceil((me.respawnAt - now) / 1000))}…`;
+    $('deathIn').textContent = me.down ? 'Sin vidas: vuelves cuando acabe la oleada' : `Reapareces en ${Math.max(0, Math.ceil((me.respawnAt - now) / 1000))}…`;
   }
   if (me.alive) drawRadar();
   renderAttacker(now);
@@ -3933,7 +3967,7 @@ function updatePublicCountdown() {
   const left = startsAtLocal ? Math.max(0, Math.ceil((startsAtLocal - performance.now()) / 1000)) : 0;
   const btn = $('playBtn'); btn.disabled = true;
   btn.textContent = left ? `Empieza en ${left}` : 'Empezando…';
-  $('playHint').textContent = `${room.players.length} en la sala · los bots rellenan hasta ${room.settings.maxPlayers}`;
+  $('playHint').textContent = `${room.players.length} en la sala · los bots rellenan hasta ${isCoop() ? WAVES.allies : room.settings.maxPlayers}`;
 }
 setInterval(updatePublicCountdown, 250);
 $('exitRoomBtn').addEventListener('click', () => { leaveMatch(); $('playHint').textContent = 'Has salido de la sala.'; });
@@ -4508,8 +4542,8 @@ function showMatchLoader() {
   if (!room) return;
   const s = room.settings;
   $('ldMap').textContent = MAPS[s.map].name;
-  $('ldMode').textContent = MODES[s.mode || 'ffa'].name + (MODES[s.mode || 'ffa'].team && myTeam() ? ` · equipo ${teamName(myTeam())}` : '');
-  $('ldRules').textContent = `${modeGoal(s).text}, como mucho ${s.minutes} minutos`;
+  $('ldMode').textContent = MODES[s.mode || 'ffa'].name + (MODES[s.mode || 'ffa'].team && !isCoop() && myTeam() ? ` · equipo ${teamName(myTeam())}` : '');
+  $('ldRules').textContent = isCoop() ? `${WAVES.list.length - 1} oleadas y la Reina abisal. Compartís las vidas.` : `${modeGoal(s).text}, como mucho ${s.minutes} minutos`;
   renderLoaderPlayers();
   const mapReady = setMap(s.map);   // el mapa se monta mientras se ve la pantalla de carga
   const pic = MAP_THUMBS[s.map] || $('mapImg').src;
@@ -4517,7 +4551,7 @@ function showMatchLoader() {
   loader.open('match');
   sceneHidden = true;   // el juego sigue funcionando, solo no se dibuja
   const steps = [[18, 'Repartiendo asteroides'], [46, 'Preparando a los pilotos'], [74, 'Cargando el bláster'], [100, '¡Despegue!']];
-  const teamGame = MODES[s.mode || 'ffa'].team;
+  const teamGame = MODES[s.mode || 'ffa'].team && !isCoop();
   const t0 = performance.now(), my = ++matchLoadT, DUR = teamGame ? 3600 : 1900;   // por equipos: tiempo para ver con quién juegas
   matchLoading = true;
   (function step() {
@@ -4541,17 +4575,17 @@ function showMatchLoader() {
 let matchLoading = false, legendTimer = 0;
 function renderLoaderPlayers() {
   if (!room) return;
-  const s = room.settings, ps = room.players;
+  const s = room.settings, ps = room.players.filter(p => !p.al), maxP = isCoop() ? WAVES.allies : s.maxPlayers;
   const chip = p => `<li class="${p.id === me.id ? 'me' : ''}"><span class="dot" style="background:${p.color}"></span>${esc(p.name)}${p.id === me.id ? ' <b class="you">Tú</b>' : ''} <small>${p.bot ? 'bot' : SPECIES_NAMES[p.species] || ''}</small></li>`;
   const box = $('ldPlayers');
-  if (MODES[s.mode || 'ffa'].team) {
+  if (MODES[s.mode || 'ffa'].team && !isCoop()) {
     const mine = myTeam();
     const col = t => `<li class="teamCol${t === mine ? ' mine' : ''}" style="--t:${TEAMS[t].color}"><h4>Equipo ${TEAMS[t].name}${t === mine ? ' <span>tu equipo</span>' : ''}</h4><ul>${ps.filter(p => p.team === t).map(chip).join('')}</ul></li>`;
     box.classList.add('teams');
     box.innerHTML = col('red') + '<li class="vs">VS</li>' + col('blue');
   } else {
     box.classList.remove('teams');
-    box.innerHTML = ps.map(chip).join('') + (s.bots && ps.length < s.maxPlayers ? `<li><small>+ ${s.maxPlayers - ps.length} bots</small></li>` : '');
+    box.innerHTML = ps.map(chip).join('') + (s.bots && ps.length < maxP ? `<li><small>+ ${maxP - ps.length} bots</small></li>` : '');
   }
 }
 

@@ -106,16 +106,31 @@ export const MODES = {
   tdm: { name: 'Por equipos', team: true },
   koth: { name: 'Rey de la colina', team: true },
   ctf: { name: 'Captura de bandera', team: true },
+  waves: { name: 'Oleadas', team: true, coop: true },   // pilotos (azul) contra alienígenas (rojo)
 };
 export const TEAMS = { red: { name: 'Rojo', color: '#ff5d5d' }, blue: { name: 'Azul', color: '#4da3ff' } };
 export const KOTH = { points: 100, perSecond: 1.4, moveEvery: 20 };   // la zona cambia de sitio cada 20 s
 export const CTF = { captures: 3, touch: 2.6, returnMs: 20000, capRadius: 4 };
+// Oleadas: qué alienígenas salen en cada una (para un piloto; con más pilotos salen más) y cómo es cada tipo.
+// sc: tamaño · xp: experiencia por derribarlo · dmg: cuánto del daño de su arma hace
+export const ALIENS = {
+  larva: { name: 'Larva', species: 'insecto', color: '#7BE08A', hp: 70, sc: 0.8, speed: 18, weapon: 'shotgun', dist: [3, 8], dmg: 0.28, xp: 25, rush: true },
+  gris: { name: 'Gris', species: 'gris', color: '#9B8CFF', hp: 110, sc: 1, speed: 13, weapon: 'blaster', dmg: 0.5, xp: 40 },
+  bruto: { name: 'Bruto', species: 'reptil', color: '#FF7A3C', hp: 260, sc: 1.5, speed: 9, weapon: 'medusa', dmg: 0.6, xp: 80 },
+  reina: { name: 'Reina abisal', species: 'pulpo', color: '#C9A0FF', hp: 2600, sc: 3, speed: 9, weapon: 'prism', dist: [16, 30], dmg: 0.6, xp: 400, boss: true, rush: true },
+};
+export const WAVES = {
+  list: [{ larva: 4 }, { larva: 4, gris: 2 }, { gris: 4, bruto: 1 }, { larva: 5, gris: 3, bruto: 1 }, { gris: 4, bruto: 3 }, { reina: 1, larva: 2 }],
+  rest: 8000, minutes: 15, maxAlive: 8, lives: 3, allies: 3,   // allies: los bots rellenan hasta este número de pilotos
+  hp: { easy: 0.75, normal: 1, hard: 1.3 },
+};
 // qué hay que conseguir para ganar en cada modo
 export function modeGoal(settings) {
   const m = settings.mode || 'ffa';
   if (m === 'tdm') return { kind: 'kills', target: settings.killTarget * 2, text: `Equipo a ${settings.killTarget * 2} derribos` };
   if (m === 'koth') return { kind: 'points', target: KOTH.points, text: `Zona: primero a ${KOTH.points}` };
   if (m === 'ctf') return { kind: 'captures', target: CTF.captures, text: `Primero a ${CTF.captures} capturas` };
+  if (m === 'waves') return { kind: 'waves', target: WAVES.list.length, text: 'Derrotad a la Reina abisal' };
   return { kind: 'kills', target: settings.killTarget, text: `Primero a ${settings.killTarget}` };
 }
 export const MAPS = {

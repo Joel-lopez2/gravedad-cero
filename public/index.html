@@ -61,6 +61,7 @@
               <button type="button" role="radio" class="modeCard" data-mode="tdm" aria-checked="false"><b>Por equipos</b><small>Rojo contra azul</small></button>
               <button type="button" role="radio" class="modeCard" data-mode="koth" aria-checked="false"><b>Rey de la colina</b><small>Aguanta en la zona</small></button>
               <button type="button" role="radio" class="modeCard" data-mode="ctf" aria-checked="false"><b>Captura de bandera</b><small>Roba la bandera rival</small></button>
+              <button type="button" role="radio" class="modeCard" data-mode="waves" aria-checked="false"><b>Oleadas</b><small>Juntos contra los alienígenas y su reina</small></button>
             </div>
           </div>
           <div id="privateBox" hidden>
@@ -91,15 +92,15 @@
           <div id="teamBox" hidden><button type="button" id="teamBtn" class="setBtn">Cambiar de equipo</button></div>
           <div id="settingsBox">
             <h3>Ajustes de la partida</h3>
-            <label class="row modeRow">Modo de juego <select id="setMode" aria-label="Modo de juego"><option value="ffa">Todos contra todos</option><option value="tdm">Por equipos</option><option value="koth">Rey de la colina</option><option value="ctf">Captura de bandera</option></select></label>
+            <label class="row modeRow">Modo de juego <select id="setMode" aria-label="Modo de juego"><option value="ffa">Todos contra todos</option><option value="tdm">Por equipos</option><option value="koth">Rey de la colina</option><option value="ctf">Captura de bandera</option><option value="waves">Oleadas: cooperativo contra alienígenas</option></select></label>
             <label class="row">Rellenar con bots <input type="checkbox" id="setBots"></label>
             <label class="row modeRow" id="diffRow">Dificultad de los bots <select id="setDiff"><option value="easy">Fácil: para aprender</option><option value="normal">Normal</option><option value="hard">Difícil: apuntan y reaccionan mejor</option></select></label>
             <label class="row">Cápsulas de vida, escudo y daño <input type="checkbox" id="setCaps"></label>
             <label class="row">Jugadores máximos <output id="maxOut"></output>
               <input type="range" id="setMax" min="2" max="12" step="1"></label>
-            <label class="row">Derribos para ganar <output id="killOut"></output>
+            <label class="row" id="killRow">Derribos para ganar <output id="killOut"></output>
               <input type="range" id="setKills" min="5" max="50" step="1"></label>
-            <label class="row">Tiempo límite <output id="minOut"></output>
+            <label class="row" id="minRow">Tiempo límite <output id="minOut"></output>
               <input type="range" id="setMin" min="2" max="20" step="1"></label>
           </div>
           <p id="settingsRead" class="note"></p>
@@ -204,7 +205,9 @@
     </div>
 
     <div id="matchInfo" class="hpanel"><b id="clock">8:00</b><small id="goal">Primero a 15</small>
-      <div id="teamScore" hidden><b class="sc red" id="scRed">0</b><span id="scMid"></span><b class="sc blue" id="scBlue">0</b></div></div>
+      <div id="teamScore" hidden><b class="sc red" id="scRed">0</b><span id="scMid"></span><b class="sc blue" id="scBlue">0</b></div>
+      <div id="waveBox" hidden></div></div>
+    <div id="bossBar" hidden><b>Reina abisal</b><div class="bossTrack"><span id="bossFill"></span></div></div>
     <ul id="feed" aria-live="polite"></ul>
 
     <dl id="legend">
