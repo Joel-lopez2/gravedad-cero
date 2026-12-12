@@ -5,7 +5,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
-  PLAYER_R, MAX_HP, RESPAWN_MS, BLASTER, CHARGE, MOVE, WEAPONS, ABILITIES, validLoadout, UNLOCKS, colorLevel, levelFromXp, xpForLevel, SPECIES, SPECIES_NAMES, COLORS, MAPS, MODES, TEAMS, WAVES, modeGoal,
+  PLAYER_R, MAX_HP, RESPAWN_MS, BLASTER, CHARGE, MOVE, WEAPONS, ABILITIES, validLoadout, UNLOCKS, colorLevel, levelFromXp, xpForLevel, SPECIES, SPECIES_NAMES, COLORS, MAPS, MODES, TEAMS, WAVES, GUN_ORDER, modeGoal,
   buildMap, buildDebris, FLOOR_Y, FLOOR_R, HAZ, GEYSER, geyserOn, devilPos, spinRing, throughRing, pushOut, nearestSurface, segSphere, segAsteroids, mulberry32, streakBuff, HEAD, BODY, AIM_MAGNET, XP, CAPS, DIFFICULTY,
 } from './shared.js';
 import * as S from './sfx.js';
@@ -32,7 +32,7 @@ const ACTIONS = [
   ['grab', 'Agarrarse', ['KeyF', '']], ['charge', 'Lanzar carga', ['KeyV', '']], ['reload', 'Recargar', ['KeyR', '']],
   ['aim', 'Apuntar (teclado)', ['KeyZ', '']], ['board', 'Clasificación', ['Tab', '']], ['shoulder', 'Cambiar de hombro', ['KeyX', '']],
   ['view', 'Primera / tercera persona', ['KeyT', '']], ['mute', 'Silenciar', ['KeyM', '']], ['help', 'Ver u ocultar las teclas', ['KeyH', '']],
-  ['fire', 'Disparar (teclado)', ['KeyJ', '']],
+  ['fire', 'Disparar (teclado)', ['KeyJ', '']], ['emote', 'Gestos', ['KeyG', '']],
 ];
 const DEFAULT_SETTINGS = {
   // controles
@@ -2002,7 +2002,8 @@ function onMsg(m) {
     case 'gone': onGone(m); break;
     case 'stick': onStick(m); break;
     case 'boom': onBoom(m); break;
-    case 'wpn': { const o = others.get(m.id); if (o) { o.info.weapon = m.w; setGunLook(o.av, m.w); } break; }
+    case 'emote': onEmote(m); break;
+    case 'wpn': { if (m.id === me.id) { if (isGun()) forceWeapon(m.w); break; } const o = others.get(m.id); if (o) { o.info.weapon = m.w; setGunLook(o.av, m.w); } break; }
     case 'hole': onHole(m); break;
     case 'cap': onCap(m); break;
     case 'mv': onMove(m); break;
@@ -2083,7 +2084,8 @@ function syncMap() {
 function onSpawn(m) {
   if (m.id === me.id) {
     me.pos.set(...m.p); me.quat.set(...m.q); me.vel.set(0, 0, 0);
-    me.alive = true; me.dmgUntil = 0; me.hp = MAX_HP; me.fuel = 1; me.ammoBy = {}; me.reloadBy = {}; sendMsg({ t: 'wpn', w: me.curW }); me.ammo = WEAPONS[me.curW].ammo; me.reloadUntil = 0; setGunLook(me.avatar, me.curW); me.grab = null; me.killedBy = null; me.killerId = null; me.stunUntil = 0;
+    if (isGun() && m.w && WEAPONS[m.w]) me.curW = m.w;   // carrera de armas: sales con la que te toca
+    me.alive = true; me.dmgUntil = 0; me.hp = MAX_HP; me.streak = 0; me.fuel = 1; me.ammoBy = {}; me.reloadBy = {}; sendMsg({ t: 'wpn', w: me.curW }); me.ammo = WEAPONS[me.curW].ammo; me.reloadUntil = 0; setGunLook(me.avatar, me.curW); me.grab = null; me.killedBy = null; me.killerId = null; me.stunUntil = 0;
     camQuat.copy(me.quat); if (me.avatar) me.avatar.shieldUntil = performance.now() + 1500;
     if (me.avatar) me.avatar.root.visible = true;
     S.play('spawn');
@@ -2487,6 +2489,12 @@ function onKill(m) {
   } else {
     const o = others.get(m.v); if (o) { o.alive = false; o.av.root.visible = false; }
   }
+  if (isGun() && m.v === me.id && m.head && m.k && (playerInfo(me.id)?.gl || 0) > 0) setTimeout(() => showBanner('¡Te bajan de arma!', 'Te han derribado de un tiro a la cabeza'), 300);
+  if (m.k === me.id && m.v !== me.id) {   // retos del día
+    dailyProgress('kills', 1); if (playerInfo(m.v)?.al) dailyProgress('aliens', 1);
+    if (m.head) dailyProgress('heads', 1); if (m.ks) dailyProgress('streak', m.ks, true);
+  }
+  if (m.as && m.as.includes(me.id)) dailyProgress('assists', 1);
   if (m.k === me.id && m.v !== me.id) {
     me.streak = m.ks || 0; me.shield = m.sh || 0;
     S.play('kill');
@@ -2528,6 +2536,8 @@ addEventListener('keydown', e => {
     if (is('sprint') && settings.sprintMode === 'toggle') sprintLatch = !sprintLatch;
     if (is('aim') && aimToggles()) aimLatch = !aimLatch;
     if (is('fire')) tryFire(performance.now());
+    if (is('emote')) toggleEmotes();
+    else if (emoteOpen() && /^(Digit|Numpad)[1-4]$/.test(e.code)) doEmote(EMOTES[+e.code.slice(-1) - 1][0]);
   }
   if (is('up') && me.grab) { e.preventDefault(); pushOff(); }
   if (['Space', 'ArrowUp', 'ArrowDown', 'Tab'].includes(e.code) && room && room.state === 'playing') e.preventDefault();
@@ -2648,7 +2658,8 @@ function nudgeSpin(dir) { spin.touched = true; spin.vel = dir * 4.5; }
       else if (act === 'grab') toggleGrab();
       else if (act === 'charge') fireCharge();
       else if (act === 'reload') reload();
-      else if (act === 'swap') openSettings('armeria');
+      else if (act === 'swap' && !isGun()) openSettings('armeria');
+      else if (act === 'emote') toggleEmotes();
     });
     const up = () => { b.classList.remove('on'); if (mode === 'hold') { if (act === 'fire') fireHeld = false; else touchHeld.delete(act); } };
     b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up);
@@ -2741,6 +2752,16 @@ function pushOff() {
 }
 // en partida se lleva una sola arma; se cambia en Ajustes > Armería. Cada una guarda su munición
 const WLIST = Object.keys(WEAPONS);
+// carrera de armas: el anfitrión te cambia el arma al derribar
+function forceWeapon(w) {
+  if (!WEAPONS[w] || w === me.curW) return;
+  me.curW = w; me.ammoBy = {}; me.reloadBy = {}; me.ammo = WEAPONS[w].ammo; me.reloadUntil = 0;
+  me.lastFire = 0; me.drawUntil = performance.now() + 300; swapT = performance.now(); S.play('grab', 0.6);
+  setGunLook(me.avatar, w);
+  const i = GUN_ORDER.indexOf(w);
+  showBanner(`Arma nueva: ${WEAPONS[w].name}`, i === GUN_ORDER.length - 1 ? 'Última arma: un derribo más y ganas' : `Arma ${i + 1} de ${GUN_ORDER.length}`, true);
+  dailyProgress('gun', i + 1, true);
+}
 function switchWeapon(w) {
   if (!WEAPONS[w] || w === me.curW || !me.alive) return;
   me.ammoBy[me.curW] = me.ammo; me.reloadBy[me.curW] = me.reloadUntil;
@@ -3323,7 +3344,7 @@ function buildPodium(results) {
     av.base = foot.clone().addScaledVector(up, top + 0.69); av.root.position.copy(av.base); av.noAim = true;
     av.faceQ = faceQ; av.up = up; setGunLook(av, info.weapon || 'blaster');
     av.root.scale.setScalar(0.8);
-    av.ch.setEmote(i === 0 ? 'win' : 'happy', 999);
+    av.baseEmote = i === 0 ? 'win' : 'happy'; av.pid = p.id; av.ch.setEmote(av.baseEmote, 999);
     if (av.marker) av.marker.visible = false;   // en el podio no hace falta el triángulo de rival
     if (av.tag) av.tag.visible = settings.names !== 'off';
     av.place = i;
@@ -3561,7 +3582,7 @@ function renderScreens() {
     const admin = room.adminId === me.id, s = room.settings;
     $('settingsBox').hidden = !admin; $('setMap').disabled = !admin;
     $('setMode').value = s.mode || 'ffa';
-    $('killRow').hidden = $('minRow').hidden = isCoop();   // en las oleadas no se gana por derribos ni por tiempo
+    $('killRow').hidden = isCoop() || isGun(); $('minRow').hidden = isCoop();   // en las oleadas no se gana por derribos ni por tiempo
     $('setDiff').value = s.difficulty || 'normal'; $('setDiff').disabled = !s.bots; $('setCaps').checked = s.caps !== false;
     $('setBots').checked = s.bots; $('setMax').value = s.maxPlayers; $('setKills').value = s.killTarget; $('setMin').value = s.minutes; $('setMap').value = s.map;
     $('maxOut').textContent = s.maxPlayers; $('killOut').textContent = s.killTarget; $('minOut').textContent = s.minutes + ' min';
@@ -3595,7 +3616,7 @@ function renderScreens() {
       $('resultsSub').textContent = `${MODES[room.settings.mode].name}: Rojo ${Math.floor(sc.red)} – ${Math.floor(sc.blue)} Azul${mine ? ` · tu equipo: ${teamName(mine.team)}` : ''}`;
     } else {
       $('winner').textContent = r[0] ? (won ? '¡Victoria!' : `Gana ${r[0].name}`) : 'Fin de la partida';
-      $('resultsSub').textContent = mine ? (won ? `Primero con ${mine.kills} derribos.` : `Has quedado en el puesto ${meIdx + 1} de ${r.length}.`) : '';
+      $('resultsSub').textContent = mine && isGun() ? (won ? `Has pasado por las ${GUN_ORDER.length} armas.` : `Puesto ${meIdx + 1} de ${r.length}: llegaste a la ${Math.min(GUN_ORDER.length, (mine.gl || 0) + 1)}.ª arma.`) : mine ? (won ? `Primero con ${mine.kills} derribos.` : `Has quedado en el puesto ${meIdx + 1} de ${r.length}.`) : '';
     }
     $('winner').classList.toggle('win', won);
     $('myStats').innerHTML = mine ? [
@@ -3623,6 +3644,7 @@ function renderBoard() {
 const isTeamRoom = () => !!(room && MODES[room.settings.mode] && MODES[room.settings.mode].team);
 // en las oleadas, los tres últimos alienígenas se marcan aunque estén detrás de una roca
 const lastAliens = () => isCoop() && !!modeState?.w && modeState.w[2] <= 3;
+const isGun = () => !!(room && room.settings.mode === 'gun');
 const isCoop = () => !!(room && MODES[room.settings.mode]?.coop);
 const teamOfId = id => (room && room.players.find(p => p.id === id)?.team) || null;
 const myTeam = () => teamOfId(me.id);
@@ -3704,7 +3726,13 @@ game.update(dt => {
 function updateTeamHud() {
   // oleadas: en qué oleada vais, cuántos alienígenas quedan, las vidas del equipo y la vida de la reina
   const wv = isCoop() && modeState && modeState.w;
-  $('waveBox').hidden = !wv; $('bossBar').hidden = !(wv && wv[6]);
+  const gun = isGun() && room.state === 'playing' && playerInfo(me.id);
+  const swapBtn = document.querySelector('.tb.swap'); if (swapBtn) swapBtn.style.display = isGun() ? 'none' : '';
+  $('waveBox').hidden = !wv && !gun; $('bossBar').hidden = !(wv && wv[6]);
+  if (gun) {   // carrera de armas: cuál llevas y cuál viene
+    const i = Math.min(gun.gl || 0, GUN_ORDER.length - 1), nx = GUN_ORDER[i + 1];
+    $('waveBox').innerHTML = `<b>Arma ${i + 1} de ${GUN_ORDER.length}</b><span>${nx ? `Siguiente: ${WEAPONS[nx].name}` : '¡Última arma!'}</span>`;
+  }
   if (wv) {
     const [n, total, left, lives, rest, bhp, bmax] = wv;
     $('waveBox').innerHTML = `<b>${n ? (n === total ? 'Oleada final' : `Oleada ${n} de ${total}`) : 'Preparaos'}</b><span>${rest ? `Siguiente en ${rest} s` : `${left} ${left === 1 ? 'alienígena' : 'alienígenas'}`}</span><span>${lives} ${lives === 1 ? 'vida' : 'vidas'}</span>`;
@@ -3730,6 +3758,7 @@ function onFlag(m) {
   const txt = { take: `${who} roba ${flagOf}`, drop: `${who} suelta ${flagOf}`, return: m.by ? `${who} devuelve ${flagOf}` : `${flagOf[0].toUpperCase() + flagOf.slice(1)} vuelve a su base`, cap: `¡${who} captura ${flagOf}!` }[m.ev];
   const li = document.createElement('li'); li.textContent = txt; li.className = 'ev';
   $('feed').prepend(li); setTimeout(() => li.remove(), 6000);
+  if (m.ev === 'cap' && m.by === me.id) dailyProgress('flag', 1);
   if (m.ev === 'cap') { showBanner(mine ? '¡Os han capturado la bandera!' : '¡Captura!', txt, true); }
   else if (m.ev === 'take') { if (m.by === me.id) showBanner('¡Llevas la bandera!', 'Vuelve a tu base para capturarla'); else if (mine) showBanner('¡Os roban la bandera!', txt); S.play('beep'); }
   else if (m.ev === 'return') S.play('grab');
@@ -3738,6 +3767,7 @@ function onFlag(m) {
 const colorsWave = ['#b46bff', '#ff5dd0', '#ffffff'];
 function onWave(m) {
   if (m.ev === 'start') {
+    dailyProgress('wave', m.n, true);
     showBanner(m.boss ? '¡Llega la Reina abisal!' : `Oleada ${m.n}`, m.boss ? 'Es la última: derrotadla entre todos' : `${m.count} alienígenas en camino`, true);
     if (m.boss) { S.play('meteor'); shakeCam(0.3); }
   } else if (m.ev === 'clear') { showBanner(`Oleada ${m.n} superada`, 'Una vida más y todo el equipo curado'); S.play('win'); }
@@ -3854,9 +3884,9 @@ function updateHUD(now) {
   ch.style.setProperty('--spread', settings.crossDynamic ? spread.toFixed(3) : '0');
   const secs = Math.max(0, Math.ceil((room.endsAt - Date.now()) / 1000));
   $('clock').textContent = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
-  const top = room.players.filter(p => !p.al).sort((a, b) => b.kills - a.kills).slice(0, 3);
+  const top = room.players.filter(p => !p.al).sort((a, b) => (b.gl || 0) - (a.gl || 0) || b.kills - a.kills).slice(0, 3);
   const rows = top.some(p => p.id === me.id) ? top : [...top.slice(0, 2), room.players.find(p => p.id === me.id)].filter(Boolean);
-  $('leaders').innerHTML = rows.map(p => `<li class="${p.id === me.id ? 'me' : ''}"><span class="dot" style="background:${p.color}"></span>${esc(p.name)}<span class="k">${p.kills}</span></li>`).join('');
+  $('leaders').innerHTML = rows.map(p => `<li class="${p.id === me.id ? 'me' : ''}"><span class="dot" style="background:${p.color}"></span>${esc(p.name)}<span class="k">${isGun() ? `${Math.min(GUN_ORDER.length, (p.gl || 0) + 1)}/${GUN_ORDER.length}` : p.kills}</span></li>`).join('');
   let hint = '';
   if (me.alive && me.grab) hint = 'Espacio para impulsarte · F para soltarte';
   else if (me.alive && nearestSurface(ROCKS, me.pos.toArray()).d - PLAYER_R < MOVE.grabReach) hint = 'F para agarrarte';
@@ -4081,11 +4111,13 @@ function renderGearShelf() {
 function equipWeapon(w) {
   if (!WEAPONS[w] || w === me.curW) return;
   if (!(room && room.state === 'playing')) { setLoadout({ weapon: w }); return; }
+  if (isGun()) { showBanner('Carrera de armas', 'Aquí el arma cambia sola con cada derribo'); return; }
   me.loadout = validLoadout({ ...me.loadout, weapon: w });
   localSet('gc-equipo', JSON.stringify(me.loadout));
   if (me.alive) switchWeapon(w); else { me.curW = w; sendMsg({ t: 'wpn', w }); }   // derribado: sale con ella al reaparecer
 }
 function armoryHTML() {
+  if (isGun() && room.state === 'playing') return `<p class="setNote">En Carrera de armas no hay Armería: cada derribo te da la siguiente arma (${GUN_ORDER.map(w => WEAPONS[w].name).join(', ')}). Si te derriban de un tiro a la cabeza, bajas una.</p>`;
   return `<p class="setNote">En la partida llevas una sola arma. Toca otra para cambiarla.</p>
     <div class="armory" role="radiogroup" aria-label="Arma">${Object.values(WEAPONS).map(g => { const st = GEAR_STATS[g.id], on = g.id === me.curW;
       return `<button type="button" class="tile" role="radio" aria-checked="${on}" data-weapon="${g.id}"><span class="pic"><img alt="" src="${gearPic(g.id)}"></span>
@@ -4130,10 +4162,11 @@ async function openAccount(code) {
 // guarda el progreso en la nube; si falla, queda en este navegador y se vuelve a intentar en la siguiente partida
 async function saveAccount() {
   if (!cloudOn() || !pilotCode) return false;
-  try { return !!(await rpc('piloto_guardar', { code: pilotCode, nuevo: { xp: profile.xp, lastDay: profile.lastDay || null, stats: profile.stats } })); }
+  try { return !!(await rpc('piloto_guardar', { code: pilotCode, nuevo: { xp: profile.xp, lastDay: profile.lastDay || null, stats: profile.stats, daily: profile.daily || null } })); }
   catch { return false; }
 }
 function applyServerProfile(p) {
+  if (p.daily && (!profile.daily || p.daily.day >= profile.daily.day)) profile.daily = p.daily;
   profile.xp = p.xp; profile.lastDay = p.lastDay; profile.stats = { ...profile.stats, ...p.stats };
   saveProfile(); renderLevel();
   if (curTab === 'profile') renderProfile();
@@ -4200,6 +4233,7 @@ function renderLevel() {
   $('lvlNum').textContent = `Nivel ${lv}`; $('lvlBadge').textContent = lv; $('xpFill').style.transform = `scaleX(${Math.min(1, Math.max(0, k)).toFixed(3)})`;
   $('lvlLeft').textContent = lv >= PASS_LEVELS ? 'Pase completado: sigue subiendo' : `Te faltan ${need - into} exp. para el nivel ${lv + 1}`;
   $('lvlNums').textContent = `${into} / ${need}`;
+  renderDailyChip();
 }
 function renderProfile() {
   const { lv, into, need, k } = xpProgress(), st = profile.stats;
@@ -4208,10 +4242,92 @@ function renderProfile() {
   const kd = st.deaths ? (st.kills / st.deaths).toFixed(2) : String(st.kills);
   const rows = [['Partidas', st.matches], ['Victorias', st.wins], ['Derribos', st.kills], ['Caídas', st.deaths], ['Asistencias', st.assists],
     ['Derribos por caída', kd], ['Mejor racha', st.best], ['Tiros a la cabeza', st.heads]];
+  $('pfDaily').innerHTML = dailyHTML();
   $('pfStats').innerHTML = rows.map(([t, v]) => `<div><dt>${t}</dt><dd>${v}</dd></div>`).join('');
   const next = [];
   for (let n = lv + 1; n <= lv + 12 && next.length < 5; n++) for (const u of unlocksAt(n)) if (next.length < 5) next.push([u, n]);
   $('pfNext').innerHTML = next.length ? next.map(([u, n]) => `<li><span>${u[0].toUpperCase() + u.slice(1)}</span><b>Nivel ${n}</b></li>`).join('') : '<li><span>Lo tienes todo desbloqueado</span></li>';
+}
+
+// ---------- retos diarios: tres al día (los mismos para todo el mundo); cada uno da experiencia al cumplirlo ----------
+const DAILY_XP = 150;
+const DAILY = {
+  kills: { name: 'Derriba a 10 rivales', n: 10 }, heads: { name: 'Haz 3 tiros a la cabeza', n: 3 }, assists: { name: 'Consigue 4 asistencias', n: 4 },
+  streak: { name: 'Consigue una racha de 3 derribos', n: 3 }, matches: { name: 'Termina 3 partidas', n: 3 }, win: { name: 'Gana una partida', n: 1 },
+  aliens: { name: 'Derriba a 12 alienígenas en Oleadas', n: 12 }, wave: { name: 'Llega a la oleada 4 en Oleadas', n: 4 },
+  flag: { name: 'Captura una bandera', n: 1 }, gun: { name: 'Llega a la 4.ª arma en Carrera de armas', n: 4 },
+};
+const todayKey = () => new Date().toISOString().slice(0, 10);
+// dos retos generales y uno de un modo concreto, elegidos con la fecha (así todo el mundo tiene los mismos)
+function dailyList(day = todayKey()) {
+  let h = 7; for (const ch of day) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  const rnd = () => (h = (Math.imul(h, 1103515245) + 12345) >>> 0) / 2 ** 32;
+  const pick = arr => arr.splice(Math.floor(rnd() * arr.length), 1)[0];
+  const gen = ['kills', 'heads', 'assists', 'streak', 'matches', 'win'], modes = ['aliens', 'wave', 'flag', 'gun'];
+  return [pick(gen), pick(gen), pick(modes)];
+}
+function dailyState() {
+  const day = todayKey();
+  if (!profile.daily || profile.daily.day !== day) profile.daily = { day, p: {}, done: [] };
+  return profile.daily;
+}
+// suma progreso a un reto (max: se queda con el mejor valor, como la racha o la oleada)
+function dailyProgress(id, v, max = false) {
+  if (!room || room.training) return;
+  const d = dailyState();
+  if (!dailyList(d.day).includes(id) || d.done.includes(id)) return;
+  d.p[id] = max ? Math.max(d.p[id] || 0, v) : (d.p[id] || 0) + v;
+  if (d.p[id] >= DAILY[id].n) {
+    d.done.push(id);
+    const before = playerLevel(); profile.xp += DAILY_XP;
+    if (playerLevel() > before) pendingLevelUp = { from: pendingLevelUp ? pendingLevelUp.from : before, to: playerLevel() };
+    gainXp(DAILY_XP, 'Reto diario');
+    setTimeout(() => showBanner('¡Reto cumplido!', `${DAILY[id].name} · +${DAILY_XP} exp.`, true), 900);
+  }
+  saveProfile(); renderLevel();
+  if (curTab === 'profile') renderProfile();
+}
+function dailyHTML() {
+  const d = dailyState();
+  return dailyList(d.day).map(id => {
+    const D = DAILY[id], v = Math.min(D.n, d.p[id] || 0), ok = d.done.includes(id);
+    return `<li class="${ok ? 'done' : ''}"><span class="dName">${D.name}</span><b class="dRew">${ok ? 'Hecho' : `+${DAILY_XP} exp.`}</b>`
+      + `<span class="dBar"><span style="transform:scaleX(${(v / D.n).toFixed(3)})"></span></span><small>${v} / ${D.n}</small></li>`;
+  }).join('');
+}
+function renderDailyChip() {
+  const d = dailyState(), n = d.done.length;
+  $('dailyTxt').textContent = n >= 3 ? 'Los tres hechos. Mañana salen otros' : `${n} de 3 hechos · +${DAILY_XP} exp. cada uno`;
+}
+$('dailyBtn').addEventListener('click', () => setTab('profile'));
+
+// ---------- gestos: tecla G (o el botón Gestos) y luego 1 a 4 ----------
+const EMOTES = [['wave', 'Saludar', '👋'], ['cheer', 'Celebrar', '🙌'], ['dance', 'Bailar', '💃'], ['laugh', 'Reírse', '😂']];
+let emoteTimer = 0, emoteAt = 0;
+$('emoteWheel').innerHTML = EMOTES.map(([id, name, ico], i) => `<button type="button" role="menuitem" data-emote="${id}"><kbd>${i + 1}</kbd><span class="eIco" aria-hidden="true">${ico}</span>${name}</button>`).join('');
+const emoteOpen = () => !$('emoteWheel').hidden;
+function toggleEmotes(on = !emoteOpen()) {
+  if (on && !(room && (room.state === 'playing' || room.state === 'ended'))) return;
+  $('emoteWheel').hidden = !on;
+  clearTimeout(emoteTimer); if (on) emoteTimer = setTimeout(() => toggleEmotes(false), 4000);
+}
+function doEmote(id) {
+  toggleEmotes(false);
+  if (performance.now() - emoteAt < 1200) return;   // uno cada poco
+  emoteAt = performance.now();
+  sendMsg({ t: 'emote', e: id });
+}
+$('emoteWheel').addEventListener('click', e => { const b = e.target.closest('button[data-emote]'); if (b) doEmote(b.dataset.emote); });
+function onEmote(m) {
+  const E = EMOTES.find(x => x[0] === m.e); if (!E) return;
+  const av = m.id === me.id ? me.avatar : others.get(m.id)?.av;
+  if (av) av.ch.setEmote(m.e, 2.6);
+  for (const p of podiumAvs) if (p.pid === m.id) { p.ch.setEmote(m.e, 2.6); setTimeout(() => p.ch.setEmote(p.baseEmote, 999), 2700); }
+  // icono que sube sobre la cabeza (el tuyo, delante de la cámara si vas en primera persona)
+  let at = null;
+  if (m.id === me.id && settings.view === 'first' && me.alive) at = game.camera.position.clone().add(new THREE.Vector3(0, -0.2, -3).applyQuaternion(game.camera.quaternion));
+  else if (av && av.root.visible) at = av.root.position.clone().add(new THREE.Vector3(0, 2.1 * (av.root.scale.x || 1), 0));
+  if (at) K.FX.text(game, at, E[2], { color: '#ffffff', size: 1.3, life: 1.6 });
 }
 // ---------- pase gratuito: el camino de niveles con lo que se gana en cada uno ----------
 const PASS_LEVELS = Math.max(...Object.values(UNLOCKS.species), ...Object.values(UNLOCKS.accessory), ...COLORS.map((c, i) => colorLevel(i)));
@@ -4346,6 +4462,7 @@ async function onMatchXp(m) {
   st.matches++; if (m.won) st.wins++;
   st.kills += s.kills || 0; st.deaths += s.deaths || 0; st.assists += s.assists || 0; st.best = Math.max(st.best, s.best || 0);
   st.heads += s.heads || 0; st.minutes += s.minutes || 0;
+  dailyProgress('matches', 1); if (m.won) dailyProgress('win', 1);
   saveProfile(); renderLevel();
   m = { ...m, gain, parts, saved: true };
   const after = playerLevel(), { k, into, need } = xpProgress();
@@ -4355,7 +4472,7 @@ async function onMatchXp(m) {
   $('rXpText').textContent = after > before ? `¡Subes al nivel ${after}!` : `Nivel ${after}: ${into} / ${need}`;
   if (cloudOn() && !(await saveAccount())) $('rXpText').textContent += ' (no se pudo guardar en la nube; se guardará en la siguiente)';
   if (after > before) {
-    pendingLevelUp = { from: before, to: after };
+    pendingLevelUp = { from: pendingLevelUp ? Math.min(pendingLevelUp.from, before) : before, to: after };
     setTimeout(() => showBanner(`¡Nivel ${after}!`, 'Al volver a la sala verás lo que has desbloqueado', true), 600);
   }
 }

@@ -105,6 +105,7 @@ export const MODES = {
   ffa: { name: 'Todos contra todos', team: false },
   tdm: { name: 'Por equipos', team: true },
   ctf: { name: 'Captura de bandera', team: true },
+  gun: { name: 'Carrera de armas', team: false },   // cada derribo te cambia a la siguiente arma
   waves: { name: 'Oleadas', team: true, coop: true },   // pilotos (azul) contra alienígenas (rojo)
 };
 export const TEAMS = { red: { name: 'Rojo', color: '#ff5d5d' }, blue: { name: 'Azul', color: '#4da3ff' } };
@@ -122,11 +123,14 @@ export const WAVES = {
   rest: 8000, minutes: 15, maxAlive: 8, lives: 3, allies: 3,   // allies: los bots rellenan hasta este número de pilotos
   hp: { easy: 0.75, normal: 1, hard: 1.3 },
 };
+// Carrera de armas: el orden de las armas (la última es la más difícil)
+export const GUN_ORDER = ['blaster', 'shotgun', 'medusa', 'prism', 'eel', 'singularity', 'sniper'];
 // qué hay que conseguir para ganar en cada modo
 export function modeGoal(settings) {
   const m = settings.mode || 'ffa';
   if (m === 'tdm') return { kind: 'kills', target: settings.killTarget * 2, text: `Equipo a ${settings.killTarget * 2} derribos` };
   if (m === 'ctf') return { kind: 'captures', target: CTF.captures, text: `Primero a ${CTF.captures} capturas` };
+  if (m === 'gun') return { kind: 'gun', target: GUN_ORDER.length, text: `Pasa por las ${GUN_ORDER.length} armas` };
   if (m === 'waves') return { kind: 'waves', target: WAVES.list.length, text: 'Derrotad a la Reina abisal' };
   return { kind: 'kills', target: settings.killTarget, text: `Primero a ${settings.killTarget}` };
 }

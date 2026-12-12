@@ -523,8 +523,16 @@ export function buildCharacter(species, color, acc = 'none') {
     if (emote && emoteLeft > 0) {
       emoteLeft -= dt;
       const w = Math.sin(t * 9) * 0.35;
-      if (emote === 'win') { r.rotation.set(0, 0, -2.7 - w * 0.3); l.rotation.set(0, 0, 2.7 + w * 0.3); }
-      else { l.rotation.set(0, 0, 2.5 + w); }
+      if (emote === 'win' || emote === 'cheer') { r.rotation.set(0, 0, -2.7 - w * 0.3); l.rotation.set(0, 0, 2.7 + w * 0.3); }
+      else if (emote === 'dance') {   // brazos y piernas al ritmo, y el cuerpo se balancea
+        const s = Math.sin(t * 7);
+        r.rotation.set(0, 0, -1.6 - s * 0.9); l.rotation.set(0, 0, 1.6 - s * 0.9);
+        rig.rotation.y += Math.sin(t * 3.5) * 0.5; rig.rotation.z += s * 0.12;
+        legs[0].rotation.x += s * 0.4; legs[1].rotation.x -= s * 0.4;
+      } else if (emote === 'laugh') {   // se dobla de la risa, con las manos en la barriga
+        r.rotation.set(-0.9, 0, -0.5); l.rotation.set(-0.9, 0, 0.5);
+        rig.rotation.x += 0.25 + Math.sin(t * 16) * 0.08;
+      } else { l.rotation.set(0, 0, 2.5 + w); }   // saludar
     }
   }
   function setEmote(name, secs = 2) { emote = name; emoteLeft = secs; }

@@ -5,7 +5,7 @@ import {
   TICK, PLAYER_R, MAX_HP, RESPAWN_MS, BLASTER, CHARGE, MOVE, SPECIES, COLORS, DEFAULT_SETTINGS, MAPS,
   HEAD, BODY, streakBuff, rotate, buildMap, buildDebris, DEBRIS, pushOut, segSphere, segAsteroids, add, sub, scale, dot, len, dist, norm, quatLookDir,
   MODES, CTF, modeGoal, WEAPONS, ABILITIES, validLoadout, nearestSurface, FLOOR_Y, FLOOR_R, HAZ, GEYSER, geyserOn, devilPos, spinRing, throughRing,
-  XP, levelFromXp, UNLOCKS, colorLevel, CAPS, DIFFICULTY, ALIENS, WAVES,
+  XP, levelFromXp, UNLOCKS, colorLevel, CAPS, DIFFICULTY, ALIENS, WAVES, GUN_ORDER,
 } from './shared.js';
 
 const MAX_ROOMS = 20, MSG_PER_SEC = 120, MSG_BURST = 240, CHATTY_PER_SEC = 4;
@@ -54,6 +54,8 @@ function newRoom(code) {
 // ---------- equipos ----------
 const isTeamMode = room => !!(MODES[room.settings.mode] && MODES[room.settings.mode].team);
 const teamCount = (room, t) => [...room.players.values()].filter(p => p.team === t).length;
+const isGun = room => room.settings.mode === 'gun';
+const EMOTES = ['wave', 'cheer', 'dance', 'laugh'];
 const isCoop = room => !!(MODES[room.settings.mode] && MODES[room.settings.mode].coop);
 const smallerTeam = room => isCoop(room) ? 'blue' :  (teamCount(room, 'red') <= teamCount(room, 'blue') ? 'red' : 'blue');
 const enemiesOf = (room, a, b) => a !== b && (!isTeamMode(room) || !a.team || a.team !== b.team);
@@ -101,7 +103,7 @@ function roomInfo(room) {
     t: 'room', code: room.code, state: room.state, settings: room.settings, adminId: room.adminId, endsAt: room.endsAt,
     results: room.results, score: room.score, winnerTeam: room.winnerTeam, wave: room.wave ? { n: room.wave.n, total: WAVES.list.length, won: room.wave.won } : null,
     public: !!room.public, training: !!room.training, caps: (room.caps || []).map(c => (c.at ? [c.k] : [c.k, ...c.p.map(r2)])), startsIn: room.startsAt ? Math.max(0, room.startsAt - now()) : 0,
-    players: [...room.players.values()].map(p => ({ id: p.id, name: p.name, weapon: p.curW || (p.loadout || {}).weapon || 'blaster', species: p.species, color: p.color, accessory: p.accessory || 'none', bot: p.bot, kills: p.kills, deaths: p.deaths, assists: p.assists || 0, team: p.team || null, ...(p.al ? { al: p.al, mh: p.mh, sc: p.sc } : {}) })),
+    players: [...room.players.values()].map(p => ({ id: p.id, name: p.name, weapon: p.curW || (p.loadout || {}).weapon || 'blaster', species: p.species, color: p.color, accessory: p.accessory || 'none', bot: p.bot, kills: p.kills, deaths: p.deaths, assists: p.assists || 0, team: p.team || null, gl: p.gl || 0, ...(p.al ? { al: p.al, mh: p.mh, sc: p.sc } : {}) })),
   };
 }
 
@@ -144,6 +146,7 @@ function fillBots(room) {
 function spawn(room, p) {
   // cada uno lleva una sola arma; los bots cambian de una vida a otra y las personas, en la Armería
   if (p.bot) { if (p.deaths && !p.ai.dummy && !p.al) p.loadout.weapon = rareWeapon(room); p.curW = p.loadout.weapon; } else if (!p.curW) p.curW = p.loadout.weapon;
+  if (isGun(room)) { p.curW = GUN_ORDER[Math.min(p.gl || 0, GUN_ORDER.length - 1)]; p.loadout = { ...p.loadout, weapon: p.curW }; }   // carrera de armas: la que toque
   p.dmgUntil = 0; p.lastW = null; p.stunUntil = 0; p.ammoBy = {}; p.reloadBy = {}; p.lastFireBy = {}; p.bubble = 0; p.bubbleUntil = 0;
   if (room.settings.mode === 'ctf' && p.team) {
     // cerca de su base, a un lado al azar, fuera de las rocas
@@ -181,7 +184,7 @@ function startMatch(room) {
   room.debris = buildDebris(room.map);
   room.shots.clear(); room.results = null;
   room.endsAt = now() + (isCoop(room) ? WAVES.minutes : room.settings.minutes) * 60000;
-  for (const p of room.players.values()) { p.kills = 0; p.deaths = 0; p.assists = 0; p.bestStreak = 0; p.mxp = 0; p.mheads = 0; }
+  for (const p of room.players.values()) { p.kills = 0; p.deaths = 0; p.assists = 0; p.bestStreak = 0; p.mxp = 0; p.mheads = 0; p.gl = 0; }
   resetModeState(room);
   room.wave = isCoop(room) ? newWaves(room) : null;
   resetHazards(room);
@@ -205,8 +208,8 @@ function endMatch(room) {
   // por equipos: primero el equipo ganador, y dentro de cada equipo por derribos
   const teamRank = t => (room.winnerTeam && room.winnerTeam !== 'draw' ? (t === room.winnerTeam ? 0 : 1) : 0);
   room.results = [...room.players.values()].filter(p => !p.al)   // en las oleadas, solo los pilotos
-    .sort((a, b) => teamRank(a.team) - teamRank(b.team) || b.kills - a.kills || a.deaths - b.deaths)
-    .map(p => ({ id: p.id, name: p.name, color: p.color, species: p.species, accessory: p.accessory || 'none', kills: p.kills, deaths: p.deaths, assists: p.assists || 0, bot: p.bot, best: p.bestStreak || 0, team: room.wave ? null : p.team || null }));
+    .sort((a, b) => teamRank(a.team) - teamRank(b.team) || (b.gl || 0) - (a.gl || 0) || b.kills - a.kills || a.deaths - b.deaths)
+    .map(p => ({ id: p.id, name: p.name, color: p.color, species: p.species, accessory: p.accessory || 'none', kills: p.kills, deaths: p.deaths, assists: p.assists || 0, bot: p.bot, gl: p.gl || 0, best: p.bestStreak || 0, team: room.wave ? null : p.team || null }));
   bcast(room, roomInfo(room));
   awardMatch(room);
   clearTimeout(room.timer);
@@ -301,9 +304,23 @@ function damage(room, target, amount, byId, weapon, head = false) {
       room.score[killer.team]++;
       if (room.score[killer.team] >= modeGoal(room.settings).target) endMatch(room);
     } else if (room.settings.mode === 'ffa' && killer && killer.kills >= room.settings.killTarget) endMatch(room);
+    else if (isGun(room) && killer && killer !== target) gunStep(room, killer, target, head);
+    // a veces un bot lo celebra con un gesto
+    if (killer && killer.bot && !killer.al && killer !== target && room.state === 'playing' && Math.random() < 0.3) bcast(room, { t: 'emote', id: killer.id, e: EMOTES[Math.floor(Math.random() * 4)] });
   }
 }
 
+
+// Carrera de armas: quien derriba pasa a la siguiente arma (con la última, gana); un tiro a la cabeza te baja una
+function gunStep(room, killer, target, head) {
+  if (head && (target.gl || 0) > 0) target.gl--;
+  killer.gl = (killer.gl || 0) + 1;
+  if (killer.gl >= GUN_ORDER.length) { killer.gl = GUN_ORDER.length; endMatch(room); return; }
+  const w = GUN_ORDER[killer.gl];
+  killer.loadout = { ...killer.loadout, weapon: w }; killer.ammoBy = {}; killer.reloadBy = {};
+  holdWeapon(room, killer, w);
+  bcast(room, roomInfo(room));
+}
 
 const diffOf = room => DIFFICULTY[room.settings.difficulty] || DIFFICULTY.normal;
 
@@ -633,7 +650,7 @@ function stepMode(room, dt) {
 }
 function modeSnap(room) {
   const m = room.settings.mode;
-  if (m === 'ffa') return null;
+  if (m === 'ffa' || m === 'gun') return null;
   if (room.wave) return waveSnap(room);
   const o = { s: [Math.floor(room.score.red), Math.floor(room.score.blue)] };
   if (m === 'ctf' && room.flags) o.f = ['red', 'blue'].map(t => { const f = room.flags[t]; return [f.st === 'home' ? 0 : f.st === 'carried' ? 1 : 2, ...f.p.map(r2), f.carrier || 0]; });
@@ -1101,7 +1118,7 @@ export function hostConnection(ws) {
     let m; try { m = JSON.parse(raw); } catch { return; }
     if (!m || typeof m !== 'object' || typeof m.t !== 'string') return;
     // cambios que se reenvían a toda la sala (aspecto, equipo, ajustes): como mucho unos pocos por segundo
-    if (m.t === 'look' || m.t === 'team' || m.t === 'settings') { if (t0 - chattyT > 1000) { chattyT = t0; chatty = 0; } if (++chatty > CHATTY_PER_SEC) return; }
+    if (m.t === 'look' || m.t === 'team' || m.t === 'settings' || m.t === 'emote') { if (t0 - chattyT > 1000) { chattyT = t0; chatty = 0; } if (++chatty > CHATTY_PER_SEC) return; }
     if (m.t === 'join' && !me) {
       join(m);
       return;
@@ -1157,7 +1174,8 @@ export function hostConnection(ws) {
         break;
       case 'fire': if ((me.stunUntil || 0) <= now()) fire(room, me, m.k === 'c' ? 'c' : 'b', m.o, m.d, WEAPONS[m.w] ? m.w : 'blaster'); break;
       case 'ability': if ((me.stunUntil || 0) <= now()) useShield(room, me); break;
-      case 'wpn': if (Object.hasOwn(WEAPONS, m.w)) { me.loadout = { ...me.loadout, weapon: m.w }; holdWeapon(room, me, m.w); } break;   // ha cambiado de arma en la Armería
+      case 'emote': if (EMOTES.includes(m.e) && room.state !== 'lobby') bcast(room, { t: 'emote', id: me.id, e: m.e }); break;   // gestos
+      case 'wpn': if (isGun(room)) break; if (Object.hasOwn(WEAPONS, m.w)) { me.loadout = { ...me.loadout, weapon: m.w }; holdWeapon(room, me, m.w); } break;   // ha cambiado de arma en la Armería
       case 'dummy': case 'trainCap': {   // entrenamiento: poner la diana o una cápsula
         if (!room.training || !Array.isArray(m.p) || m.p.length !== 3 || !m.p.every(Number.isFinite)) break;
         if (m.t === 'trainCap') { room.caps = [{ k: 'shield', p: m.p, at: 0 }]; me.shield = 0; bcast(room, { t: 'cap', i: 0, k: 'shield', p: m.p }); break; }

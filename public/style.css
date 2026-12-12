@@ -970,11 +970,11 @@ body.touch #radarBox { transform: scale(.72); transform-origin: left top; }
 .wSlots { min-width: 236px; }
 
 /* ---------- entrenamiento ---------- */
-#trainBtn { width: 100%; margin-top: 12px; display: grid; gap: 2px; text-align: left; padding: 11px 14px; border-radius: 4px; cursor: pointer;
+#trainBtn, #dailyBtn { width: 100%; margin-top: 12px; display: grid; gap: 2px; text-align: left; padding: 11px 14px; border-radius: 4px; cursor: pointer;
   background: rgba(4, 8, 20, .7); border: 1px solid rgba(159, 179, 214, .35); color: var(--text); box-shadow: none; }
-#trainBtn b { font: 400 15px var(--display); }
-#trainBtn small { font: 500 13px var(--body); color: var(--muted); }
-#trainBtn:hover { border-color: var(--ion); }
+#trainBtn b, #dailyBtn b { font: 400 15px var(--display); }
+#trainBtn small, #dailyBtn small { font: 500 13px var(--body); color: var(--muted); }
+#trainBtn:hover, #dailyBtn:hover { border-color: var(--ion); }
 #trainBtn.first { background: var(--ion); border-color: transparent; color: #04121f; }
 #trainBtn.first small { color: #0b2b3d; }
 #trainBtn[hidden] { display: none; }
@@ -1038,3 +1038,22 @@ body.touch #tut { z-index: 13; }
   #waveBox:not([hidden]) { gap: 8px; } #waveBox b { font-size: 13px; } #waveBox span { font-size: 11.5px; }
   #bossBar { top: 88px; width: 46vw; } #bossBar b { font-size: 13px; } .bossTrack { height: 8px; }
 }
+
+/* ---------- retos diarios ---------- */
+#dailyBtn { margin-top: 8px; }
+.pfDaily { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.pfDaily li { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; align-items: center; padding: 8px 10px; background: rgba(4, 8, 20, .45); font-size: 14px; }
+.pfDaily .dRew { font: 400 13px var(--display); color: var(--ion); white-space: nowrap; }
+.pfDaily .dBar { height: 6px; background: rgba(159, 179, 214, .2); overflow: hidden; }
+.pfDaily .dBar span { display: block; height: 100%; background: var(--ion); transform-origin: left; }
+.pfDaily small { color: var(--muted); font-variant-numeric: tabular-nums; }
+.pfDaily li.done .dRew { color: #7be08a; }
+.pfDaily li.done .dBar span { background: #7be08a; }
+/* ---------- gestos ---------- */
+#emoteWheel { position: fixed; left: 50%; bottom: 150px; transform: translateX(-50%); display: flex; gap: 6px; padding: 8px; z-index: 30; }
+#emoteWheel[hidden] { display: none; }
+#emoteWheel button { display: grid; justify-items: center; gap: 2px; min-width: 76px; padding: 8px 6px; background: rgba(4, 8, 20, .7); border: 1px solid rgba(159, 179, 214, .3); color: #fff; font: 600 13px var(--hudtext); cursor: pointer; }
+#emoteWheel button:hover, #emoteWheel button:focus-visible { border-color: var(--ion); outline: none; }
+#emoteWheel kbd { font: 400 11px var(--hud); color: var(--muted); }
+#emoteWheel .eIco { font-size: 24px; line-height: 1.1; }
+.tb.emote { width: 48px; height: 48px; right: 20px; bottom: 206px; font-size: 11px; }

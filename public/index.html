@@ -44,6 +44,7 @@
           <span class="lgo">Cambiar look</span>
         </button>
         <button type="button" id="trainBtn"><b>Entrenamiento</b><small>Aprende a moverte sin gravedad en un minuto</small></button>
+        <button type="button" id="dailyBtn"><b>Retos de hoy</b><small id="dailyTxt"></small></button>
       </form>
 
       <aside id="matchPanel" class="glass">
@@ -60,6 +61,7 @@
               <button type="button" role="radio" class="modeCard" data-mode="ffa" aria-checked="true"><b>Todos contra todos</b><small>Cada uno por su cuenta</small></button>
               <button type="button" role="radio" class="modeCard" data-mode="tdm" aria-checked="false"><b>Por equipos</b><small>Rojo contra azul</small></button>
               <button type="button" role="radio" class="modeCard" data-mode="ctf" aria-checked="false"><b>Captura de bandera</b><small>Roba la bandera rival</small></button>
+              <button type="button" role="radio" class="modeCard" data-mode="gun" aria-checked="false"><b>Carrera de armas</b><small>Cada derribo te da otra arma</small></button>
               <button type="button" role="radio" class="modeCard" data-mode="waves" aria-checked="false"><b>Oleadas</b><small>Juntos contra los alienígenas y su reina</small></button>
             </div>
           </div>
@@ -91,7 +93,7 @@
           <div id="teamBox" hidden><button type="button" id="teamBtn" class="setBtn">Cambiar de equipo</button></div>
           <div id="settingsBox">
             <h3>Ajustes de la partida</h3>
-            <label class="row modeRow">Modo de juego <select id="setMode" aria-label="Modo de juego"><option value="ffa">Todos contra todos</option><option value="tdm">Por equipos</option><option value="ctf">Captura de bandera</option><option value="waves">Oleadas: cooperativo contra alienígenas</option></select></label>
+            <label class="row modeRow">Modo de juego <select id="setMode" aria-label="Modo de juego"><option value="ffa">Todos contra todos</option><option value="tdm">Por equipos</option><option value="ctf">Captura de bandera</option><option value="gun">Carrera de armas</option><option value="waves">Oleadas: cooperativo contra alienígenas</option></select></label>
             <label class="row">Rellenar con bots <input type="checkbox" id="setBots"></label>
             <label class="row modeRow" id="diffRow">Dificultad de los bots <select id="setDiff"><option value="easy">Fácil: para aprender</option><option value="normal">Normal</option><option value="hard">Difícil: apuntan y reaccionan mejor</option></select></label>
             <label class="row">Cápsulas de vida, escudo y daño <input type="checkbox" id="setCaps"></label>
@@ -142,6 +144,8 @@
         <h2 class="ptitle">Tu perfil</h2>
         <div class="lvlHead"><b id="pfLevel">Nivel 1</b><small id="pfXpText"></small></div>
         <div class="xpBar big"><span id="pfXpFill"></span></div>
+        <h3 class="pfSub">Retos de hoy</h3>
+        <ul id="pfDaily" class="pfDaily"></ul>
         <h3 class="pfSub">Estadísticas</h3>
         <dl id="pfStats" class="pfStats"></dl>
         <h3 class="pfSub">Próximos desbloqueos</h3>
@@ -273,6 +277,7 @@
         <button type="button" class="tb charge" data-act="charge" data-mode="tap" aria-label="Lanzar carga">Carga</button>
         <button type="button" class="tb reload" data-act="reload" data-mode="tap" aria-label="Recargar">Recargar</button>
         <button type="button" class="tb swap" data-act="swap" data-mode="tap" aria-label="Armería: cambiar de arma">Armería</button>
+        <button type="button" class="tb emote" data-act="emote" data-mode="tap" aria-label="Gestos">Gestos</button>
         <button type="button" class="tb rollL" data-act="rollL" data-mode="hold" aria-label="Girar a la izquierda">&#10226;</button>
         <button type="button" class="tb rollR" data-act="rollR" data-mode="hold" aria-label="Girar a la derecha">&#10227;</button>
       </div>
@@ -283,6 +288,8 @@
   <div id="board" hidden><h3>Clasificación</h3><table id="boardTable"></table></div>
 
   <!-- Resultados: consola de la nave, con el podio 3D a la izquierda -->
+  <!-- gestos: en partida y en el podio final -->
+  <div id="emoteWheel" class="hpanel" role="menu" aria-label="Gestos" hidden></div>
   <section id="results" hidden>
     <header class="rhead">
       <small id="rMap">Informe de combate · Asteroides helados</small>
