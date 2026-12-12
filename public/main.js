@@ -2013,7 +2013,6 @@ function onMsg(m) {
     case 'hz': onHazard(m); break;
     case 'abil': { const av = m.id === me.id ? me.avatar : others.get(m.id)?.av; if (av) av.shieldUntil = performance.now() + m.ms; if (m.id === me.id) showBanner('Escudo activado', 'Absorbe daño unos segundos'); break; }
     case 'pos': if (me.alive) { me.pos.set(...m.p); me.vel.set(0, 0, 0); lastGoodPos.copy(me.pos); } break;   // el servidor corrige un movimiento imposible
-    case 'zone': onZone(m); break;
     case 'wave': onWave(m); break;
     case 'push':
       if (me.alive) { me.vel.add(new THREE.Vector3(...m.v)); me.coastUntil = performance.now() + 1200; if (me.grab) releaseGrab(); }
@@ -3629,11 +3628,11 @@ const teamOfId = id => (room && room.players.find(p => p.id === id)?.team) || nu
 const myTeam = () => teamOfId(me.id);
 const isEnemy = o => !isTeamRoom() || !o.info || !o.info.team || o.info.team !== myTeam();
 const teamName = t => (TEAMS[t] ? TEAMS[t].name : '');
-let modeState = null;   // lo último que mandó el servidor: { s: [rojo, azul], k: [dueño, disputada], f: [[estado, x, y, z, portador] x2] }
+let modeState = null;   // lo último que mandó el servidor: { s: [rojo, azul], f: [[estado, x, y, z, portador] x2] }
 
-// ---- objetos del modo en el mapa: zona del rey de la colina y bases + banderas ----
+// ---- objetos del modo en el mapa: bases y banderas ----
 const modeGroup = new THREE.Group(); modeGroup.name = 'modo'; game.scene.add(modeGroup);
-let modeKey = '', zoneVis = null, flagVis = null;
+let modeKey = '', flagVis = null;
 // indicador que se ve a través de las paredes (zona y banderas): icono blanco que se tiñe del color que toque
 function beacon(label, icon) {
   const cv = document.createElement('canvas'); cv.width = 256; cv.height = 128;
@@ -3653,26 +3652,10 @@ function buildModeVisuals() {
   if (key === modeKey) return;
   modeKey = key;
   for (const o of [...modeGroup.children]) { modeGroup.remove(o); o.traverse(x => { if (x.geometry) x.geometry.dispose(); }); }
-  zoneVis = flagVis = null;
+  flagVis = null;
   if (!room) return;
   const mode = room.settings.mode;
-  if (mode === 'koth') {
-    const z = map.koth;
-    const mat = new THREE.ShaderMaterial({
-      uniforms: { uCol: { value: new THREE.Color('#ffffff') }, uT: { value: 0 } }, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, toneMapped: false,
-      vertexShader: 'varying vec3 vN; varying vec3 vV; varying vec3 vP; void main(){ vec4 w = modelMatrix * vec4(position,1.0); vN = normalize(mat3(modelMatrix) * normal); vV = normalize(cameraPosition - w.xyz); vP = position; gl_Position = projectionMatrix * viewMatrix * w; }',
-      fragmentShader: `uniform vec3 uCol; uniform float uT; varying vec3 vN; varying vec3 vV; varying vec3 vP;
-        void main(){ float f = pow(1.0 - abs(dot(vN, vV)), 2.5); float bands = 0.5 + 0.5 * sin(vP.y * 3.0 - uT * 2.5);
-          gl_FragColor = vec4(uCol * (0.6 + 0.4 * bands), (f * 0.55 + 0.04) * (0.7 + 0.3 * bands)); }`,
-    });
-    // la zona salta de sitio cada 20 s: todo va en un grupo que se lleva al sitio actual (radio 1, escalado)
-    const zg = new THREE.Group(); modeGroup.add(zg);
-    const sphere = new THREE.Mesh(new THREE.SphereGeometry(1, 40, 24), mat); zg.add(sphere);
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(1, 0.011, 6, 64), new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false }));
-    ring.rotation.x = Math.PI / 2; zg.add(ring);
-    const tag = beacon('ZONA', '◆'); modeGroup.add(tag);
-    zoneVis = { mat, ring, tag, zg, idx: -1, pop: 0 };
-  } else if (mode === 'ctf') {
+  if (mode === 'ctf') {
     flagVis = {};
     for (const t of ['red', 'blue']) {
       const col = new THREE.Color(TEAMS[t].color), b = map.bases[t];
@@ -3698,18 +3681,8 @@ function buildModeVisuals() {
     }
   }
 }
-// cada fotograma: color de la zona según quién la controla; banderas en su sitio, caídas o llevadas por alguien
+// cada fotograma: banderas en su sitio, caídas o llevadas por alguien
 game.update(dt => {
-  if (zoneVis) {
-    const k = modeState && modeState.k;
-    const col = !k ? '#ffffff' : k[1] ? (Math.sin(game.time * 10) > 0 ? TEAMS.red.color : TEAMS.blue.color) : k[0] === 1 ? TEAMS.red.color : k[0] === 2 ? TEAMS.blue.color : '#ffffff';
-    zoneVis.mat.uniforms.uCol.value.set(col); zoneVis.mat.uniforms.uT.value = game.time;
-    zoneVis.ring.material.color.set(col); zoneVis.tag.material.color.set(col);
-    const idx = k ? k[2] || 0 : 0, spot = (map.kothSpots || [map.koth])[idx] || map.koth;
-    if (idx !== zoneVis.idx) { zoneVis.idx = idx; zoneVis.pop = 0; zoneVis.zg.position.set(...spot.c); zoneVis.tag.position.set(spot.c[0], spot.c[1] + spot.r + 1.5, spot.c[2]); }
-    zoneVis.pop = Math.min(1, zoneVis.pop + dt * 2.5);   // aparece creciendo en el sitio nuevo
-    zoneVis.zg.scale.setScalar(spot.r * (1 - Math.pow(1 - zoneVis.pop, 3)));
-  }
   if (flagVis && modeState && modeState.f) {
     ['red', 'blue'].forEach((t, i) => {
       const [st, x, y, z, carrier] = modeState.f[i], v = flagVis[t];
@@ -3744,17 +3717,12 @@ function updateTeamHud() {
   const mt = myTeam();
   $('scRed').classList.toggle('mine', mt === 'red'); $('scBlue').classList.toggle('mine', mt === 'blue');
   const mid = $('scMid'); mid.className = '';
-  if (room.settings.mode === 'koth' && modeState.k) {
-    const [o, c] = modeState.k;
-    const left = modeState.k[3];
-    mid.innerHTML = (c ? 'Zona disputada' : o === 1 ? 'Zona: Rojo' : o === 2 ? 'Zona: Azul' : 'Zona libre') + (left !== undefined ? `<br><small>se mueve en ${left} s</small>` : '');
-    mid.classList.add(c ? 'hot' : o === 1 ? 'red' : o === 2 ? 'blue' : 'x');
-  } else if (room.settings.mode === 'ctf' && modeState.f) {
+  if (room.settings.mode === 'ctf' && modeState.f) {
     const st = s => ['en base', 'robada', 'caída'][s];
     mid.innerHTML = `<span style="color:var(--team-red)">${st(modeState.f[0][0])}</span><br><span style="color:var(--team-blue)">${st(modeState.f[1][0])}</span>`;
   } else mid.textContent = 'vs';
 }
-// avisos de bandera y de zona
+// avisos de bandera
 function onFlag(m) {
   const who = m.by === me.id ? 'Tú' : playerInfo(m.by)?.name || 'Alguien';
   const flagOf = `la bandera ${m.team === 'red' ? 'roja' : 'azul'}`;
@@ -3765,12 +3733,6 @@ function onFlag(m) {
   if (m.ev === 'cap') { showBanner(mine ? '¡Os han capturado la bandera!' : '¡Captura!', txt, true); }
   else if (m.ev === 'take') { if (m.by === me.id) showBanner('¡Llevas la bandera!', 'Vuelve a tu base para capturarla'); else if (mine) showBanner('¡Os roban la bandera!', txt); S.play('beep'); }
   else if (m.ev === 'return') S.play('grab');
-}
-function onZone(m) {
-  if (m.moved) { showBanner('¡La zona se ha movido!', 'Sigue el rombo de ZONA'); S.play('beep'); }
-  const txt = m.moved ? 'La zona cambia de sitio' : m.owner ? `El equipo ${teamName(m.owner)} controla la zona` : 'La zona queda libre';
-  const li = document.createElement('li'); li.textContent = txt; li.className = 'ev';
-  $('feed').prepend(li); setTimeout(() => li.remove(), 5000);
 }
 // avisos de las oleadas
 const colorsWave = ['#b46bff', '#ff5dd0', '#ffffff'];

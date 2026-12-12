@@ -49,7 +49,7 @@ export const UNLOCKS = {
 export const colorLevel = i => (i < 6 ? 1 : i - 4);
 // experiencia de una partida
 // experiencia: lo que da cada cosa (en partida salen avisos con estas cantidades)
-export const XP = { play: 150, kill: 100, assist: 40, head: 25, streak: 75, capture: 200, flagReturn: 50, zone: 15, zoneEvery: 5, win: 250, daily: 300 };
+export const XP = { play: 150, kill: 100, assist: 40, head: 25, streak: 75, capture: 200, flagReturn: 50, win: 250, daily: 300 };
 // Imán de balas: si disparas casi encima de un rival (dentro de este ángulo) la bala se corrige hacia él
 export const AIM_MAGNET = { angle: 0.05, range: 90 };
 // Disparo a la cabeza: esfera sobre el centro del cuerpo (según hacia dónde mira el personaje)
@@ -104,12 +104,10 @@ export const CAPS = {
 export const MODES = {
   ffa: { name: 'Todos contra todos', team: false },
   tdm: { name: 'Por equipos', team: true },
-  koth: { name: 'Rey de la colina', team: true },
   ctf: { name: 'Captura de bandera', team: true },
   waves: { name: 'Oleadas', team: true, coop: true },   // pilotos (azul) contra alienígenas (rojo)
 };
 export const TEAMS = { red: { name: 'Rojo', color: '#ff5d5d' }, blue: { name: 'Azul', color: '#4da3ff' } };
-export const KOTH = { points: 100, perSecond: 1.4, moveEvery: 20 };   // la zona cambia de sitio cada 20 s
 export const CTF = { captures: 3, touch: 2.6, returnMs: 20000, capRadius: 4 };
 // Oleadas: qué alienígenas salen en cada una (para un piloto; con más pilotos salen más) y cómo es cada tipo.
 // sc: tamaño · xp: experiencia por derribarlo · dmg: cuánto del daño de su arma hace
@@ -128,7 +126,6 @@ export const WAVES = {
 export function modeGoal(settings) {
   const m = settings.mode || 'ffa';
   if (m === 'tdm') return { kind: 'kills', target: settings.killTarget * 2, text: `Equipo a ${settings.killTarget * 2} derribos` };
-  if (m === 'koth') return { kind: 'points', target: KOTH.points, text: `Zona: primero a ${KOTH.points}` };
   if (m === 'ctf') return { kind: 'captures', target: CTF.captures, text: `Primero a ${CTF.captures} capturas` };
   if (m === 'waves') return { kind: 'waves', target: WAVES.list.length, text: 'Derrotad a la Reina abisal' };
   return { kind: 'kills', target: settings.killTarget, text: `Primero a ${settings.killTarget}` };
@@ -168,37 +165,12 @@ export function buildMap(mapId = 'hielo') {
     : M.planet === 'alien' ? buildAlienMap : M.ring ? buildRingMap : buildIceMap;
   return addModeSpots(build(mapId, M));
 }
-// zona del rey de la colina y bases de las banderas de cada mapa
+// bases de las banderas de cada mapa
 function addModeSpots(map) {
-  const st = (map.pieces || []).find(p => p.type === 'station');
-  if (st) {
-    // la zona es el interior del núcleo de la estación; se entra por los atraques de arriba y de abajo
-    map.koth = { c: [...st.c], r: 5.8, entries: [1, -1].map(s => add(st.c, scale(st.ay, s * (st.hub.H + 6)))) };
-  } else if (!map.koth) {
-    map.koth = { c: [0, 24, 0], r: 7, entries: [] };   // sobre la gran roca central
-  }
   // en los planetas las bases están a ras de suelo, a los dos lados del centro
   const baseY = map.floorY !== undefined ? map.floorY + 4 : 4;
   const base = x => { let p = [x, baseY, 0]; for (let k = 0; k < 20; k++) p = pushOut(map.asteroids, p, 5).p; return p; };
   map.bases = map.floorY !== undefined ? { red: base(-62), blue: base(62) } : { red: base(-map.radius * 0.66), blue: base(map.radius * 0.66) };
-  // sitios por los que va saltando la zona del rey de la colina: el principal y otros cinco en espacio abierto,
-  // lejos de las bases y separados entre sí (siempre los mismos para cada mapa)
-  const rnd = mulberry32(map.id.length * 7919 + 17), spots = [map.koth];
-  for (let tries = 0; spots.length < 6 && tries < 3000; tries++) {
-    const R = map.radius * 0.58;
-    let c = [(rnd() * 2 - 1) * R, (rnd() * 2 - 1) * R * 0.6, (rnd() * 2 - 1) * R];
-    if (map.floorY !== undefined) c[1] = map.floorY + 6 + rnd() * 18;
-    else if (map.ring) {   // en el anillo, dentro de una de las dos divisiones vacías (las rocas giran y no pasan por ahí)
-      const rr = rnd() < 0.5 ? 36 : 61, a = rnd() * Math.PI * 2;
-      c = [Math.cos(a) * rr, (rnd() * 2 - 1) * 4, Math.sin(a) * rr];
-    }
-    if (len(c) > map.radius * 0.62) continue;
-    if (nearestSurface(map.asteroids, c).d < 3.5) continue;                              // el centro, libre
-    if (dist(c, map.bases.red) < 24 || dist(c, map.bases.blue) < 24) continue;
-    if (spots.some(z => dist(z.c, c) < 26)) continue;
-    spots.push({ c, r: 7.5, entries: [] });
-  }
-  map.kothSpots = spots;
   return map;
 }
 function buildIceMap(mapId, M) {
@@ -436,11 +408,11 @@ function settleOnFloor(ctx) {
     const d = dropAt([[a.c[0], a.c[2]]]); if (d > 0.05) { a.c[1] -= d; done.add(a.c); }
   }
 }
-function finishPlanet(mapId, M, ctx, koth) {
+function finishPlanet(mapId, M, ctx) {
   settleOnFloor(ctx);
   ctx.asteroids.shells = ctx.shells;
   return { id: mapId, name: M.name, radius: M.radius, asteroids: ctx.asteroids, spawns: planetSpawns(ctx, M), pieces: ctx.pieces,
-    floorY: FLOOR_Y, craters: ctx.craters, planet: M.planet, koth, podium: [0, FLOOR_Y, 40] };
+    floorY: FLOOR_Y, craters: ctx.craters, planet: M.planet, podium: [0, FLOOR_Y, 40] };
 }
 
 // ---- Luna: base lunar en el centro (cúpula, módulos y antena), módulos de aterrizaje, rocas y cráteres ----
@@ -481,7 +453,7 @@ function buildMoonMap(mapId, M) {
   mirrored(ctx, 14, 4, (x, z, yaw, r) => { const rr = 1.2 + r() * 3.4; ctx.sphere([x, FLOOR_Y - rr * 0.35, z], rr, 'boulder'); }, 2, 8);
   addCraters(ctx, 9, 5, 15);
   floatingRocks(ctx, 6);
-  return Object.assign(finishPlanet(mapId, M, ctx, { c: [0, FLOOR_Y + 11, 0], r: 7.5, entries: [] }), { launchers, meteors: true });
+  return Object.assign(finishPlanet(mapId, M, ctx), { launchers, meteors: true });
 }
 
 // ---- Marte: hábitat de cúpulas en el centro, mesetas, cañón con dos paredes, chimeneas de roca y rovers ----
@@ -522,7 +494,7 @@ function buildMarsMap(mapId, M) {
   mirrored(ctx, 10, 4, (x, z, yaw, r) => { const rr = 1 + r() * 2.8; ctx.sphere([x, FLOOR_Y - rr * 0.3, z], rr, 'boulder'); }, 2, 8);
   addCraters(ctx, 5, 6, 13);
   floatingRocks(ctx, 5);
-  return Object.assign(finishPlanet(mapId, M, ctx, { c: [0, FLOOR_Y + 11, 0], r: 7.5, entries: [] }), { geysers, storm: true, devils: 3 });
+  return Object.assign(finishPlanet(mapId, M, ctx), { geysers, storm: true, devils: 3 });
 }
 
 // ---- Planeta alienígena: círculo de monolitos con altar, setas gigantes, agujas de cristal y arcos de roca ----
@@ -571,7 +543,7 @@ function buildAlienMap(mapId, M) {
   addCraters(ctx, 3, 6, 10);
   floatingRocks(ctx, 7);
   const bouncers = pieces.filter(p => p.type === 'mushroom').map(p => ({ c: p.cap, R: p.R, H: 0.7 }));
-  return Object.assign(finishPlanet(mapId, M, ctx, { c: [0, FLOOR_Y + 7.5, 0], r: 8, entries: [] }), { portals, bouncers });
+  return Object.assign(finishPlanet(mapId, M, ctx), { portals, bouncers });
 }
 
 // ---- Anillo de gas: dentro de los anillos de un gigante gaseoso; rocas y hielo repartidos en una capa plana ----
@@ -601,7 +573,7 @@ function buildRingMap(mapId, M) {
     spawns.push(p);
   }
   for (const a of asteroids) a.c0 = [...a.c];   // posición de partida: el anillo gira alrededor del eje Y
-  return { id: mapId, name: M.name, radius: M.radius, asteroids, spawns, ring: true, koth: { c: [0, 20, 0], r: 7.5, entries: [] },
+  return { id: mapId, name: M.name, radius: M.radius, asteroids, spawns, ring: true,
     spin: Math.PI * 2 / 240, bolts: true };   // una vuelta cada 4 minutos
 }
 // gira un punto alrededor del eje Y (igual que rotation.y de three.js)

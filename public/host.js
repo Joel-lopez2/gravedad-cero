@@ -4,7 +4,7 @@
 import {
   TICK, PLAYER_R, MAX_HP, RESPAWN_MS, BLASTER, CHARGE, MOVE, SPECIES, COLORS, DEFAULT_SETTINGS, MAPS,
   HEAD, BODY, streakBuff, rotate, buildMap, buildDebris, DEBRIS, pushOut, segSphere, segAsteroids, add, sub, scale, dot, len, dist, norm, quatLookDir,
-  MODES, KOTH, CTF, modeGoal, WEAPONS, ABILITIES, validLoadout, nearestSurface, FLOOR_Y, FLOOR_R, HAZ, GEYSER, geyserOn, devilPos, spinRing, throughRing,
+  MODES, CTF, modeGoal, WEAPONS, ABILITIES, validLoadout, nearestSurface, FLOOR_Y, FLOOR_R, HAZ, GEYSER, geyserOn, devilPos, spinRing, throughRing,
   XP, levelFromXp, UNLOCKS, colorLevel, CAPS, DIFFICULTY, ALIENS, WAVES,
 } from './shared.js';
 
@@ -48,7 +48,7 @@ const canColor = (p, c) => COLORS.includes(c) && colorLevel(COLORS.indexOf(c)) <
 function newRoom(code) {
   return { code, players: new Map(), settings: { ...DEFAULT_SETTINGS }, state: 'lobby', adminId: null,
     map: buildMap(DEFAULT_SETTINGS.map), debris: [], shots: new Map(), endsAt: 0, results: null, timer: null,
-    score: { red: 0, blue: 0 }, koth: { owner: null, contested: false }, flags: null, winnerTeam: null };
+    score: { red: 0, blue: 0 }, flags: null, winnerTeam: null };
 }
 
 // ---------- equipos ----------
@@ -66,7 +66,7 @@ function balanceTeams(room) {
   for (const p of room.players.values()) if (p.bot) p.team = smallerTeam(room);
 }
 function resetModeState(room) {
-  room.score = { red: 0, blue: 0 }; room.koth = { owner: null, contested: false, idx: 0, moveAt: now() + KOTH.moveEvery * 1000 }; room.winnerTeam = null;
+  room.score = { red: 0, blue: 0 }; room.winnerTeam = null;
   room.flags = room.settings.mode === 'ctf' ? {
     red: { st: 'home', p: [...room.map.bases.red], carrier: null, droppedAt: 0 },
     blue: { st: 'home', p: [...room.map.bases.blue], carrier: null, droppedAt: 0 },
@@ -181,7 +181,7 @@ function startMatch(room) {
   room.debris = buildDebris(room.map);
   room.shots.clear(); room.results = null;
   room.endsAt = now() + (isCoop(room) ? WAVES.minutes : room.settings.minutes) * 60000;
-  for (const p of room.players.values()) { p.kills = 0; p.deaths = 0; p.assists = 0; p.bestStreak = 0; p.mxp = 0; p.mheads = 0; p.zoneT = 0; }
+  for (const p of room.players.values()) { p.kills = 0; p.deaths = 0; p.assists = 0; p.bestStreak = 0; p.mxp = 0; p.mheads = 0; }
   resetModeState(room);
   room.wave = isCoop(room) ? newWaves(room) : null;
   resetHazards(room);
@@ -599,33 +599,11 @@ function waveSnap(room) {
   return { w: [W.n, WAVES.list.length, W.queue.length + as.filter(a => a.alive).length, W.lives, W.rest ? Math.max(1, Math.ceil((W.rest - now()) / 1000)) : 0, boss ? Math.max(0, Math.round(boss.hp)) : 0, boss && boss.alive ? boss.mh : 0] };
 }
 
-// ---------- rey de la colina y captura de la bandera ----------
+// ---------- captura de la bandera ----------
 function stepMode(room, dt) {
   const mode = room.settings.mode;
   if (room.wave) { stepWaves(room); return; }
-  if (mode === 'koth') {
-    // cada 20 s la zona salta a otro sitio al azar (y nadie la controla hasta llegar)
-    if (now() >= room.koth.moveAt) {
-      const n = room.map.kothSpots.length;
-      let i = room.koth.idx; while (n > 1 && i === room.koth.idx) i = Math.floor(Math.random() * n);
-      room.koth.idx = i; room.koth.moveAt = now() + KOTH.moveEvery * 1000; room.koth.owner = null; room.koth.contested = false;
-      bcast(room, { t: 'zone', owner: null, contested: false, moved: true, idx: i });
-    }
-    const z = room.map.kothSpots[room.koth.idx], inside = { red: 0, blue: 0 };
-    for (const p of room.players.values()) if (p.alive && p.team && dist(p.p, z.c) < z.r) {
-      inside[p.team]++;
-      p.zoneT = (p.zoneT || 0) + dt;   // cada 5 s dentro de la zona, experiencia
-      if (p.zoneT >= XP.zoneEvery) { p.zoneT -= XP.zoneEvery; giveXp(p, XP.zone, 'En la zona'); }
-    }
-    const owner = inside.red && !inside.blue ? 'red' : inside.blue && !inside.red ? 'blue' : null;
-    const contested = !!(inside.red && inside.blue);
-    if (owner !== room.koth.owner) { room.koth.owner = owner; bcast(room, { t: 'zone', owner, contested }); }
-    room.koth.contested = contested;
-    if (owner) {
-      room.score[owner] += KOTH.perSecond * dt;
-      if (room.score[owner] >= KOTH.points) { room.score[owner] = KOTH.points; endMatch(room); }
-    }
-  } else if (mode === 'ctf' && room.flags) {
+  if (mode === 'ctf' && room.flags) {
     for (const t of ['red', 'blue']) {
       const f = room.flags[t], enemy = t === 'red' ? 'blue' : 'red';
       if (f.st === 'carried') {
@@ -658,7 +636,6 @@ function modeSnap(room) {
   if (m === 'ffa') return null;
   if (room.wave) return waveSnap(room);
   const o = { s: [Math.floor(room.score.red), Math.floor(room.score.blue)] };
-  if (m === 'koth') o.k = [room.koth.owner === 'red' ? 1 : room.koth.owner === 'blue' ? 2 : 0, room.koth.contested ? 1 : 0, room.koth.idx, Math.max(0, Math.ceil((room.koth.moveAt - now()) / 1000))];
   if (m === 'ctf' && room.flags) o.f = ['red', 'blue'].map(t => { const f = room.flags[t]; return [f.st === 'home' ? 0 : f.st === 'carried' ? 1 : 2, ...f.p.map(r2), f.carrier || 0]; });
   return o;
 }
@@ -1045,17 +1022,6 @@ function botGoal(room, b) {
     return best;
   }
   if (ai.role === undefined) ai.role = Math.random() < 0.6 ? 'attack' : 'defend';
-  if (mode === 'koth') {
-    if (ai.role === 'defend' && Math.random() < 0.002) ai.role = 'attack';
-    const z = room.map.kothSpots[room.koth.idx] || room.map.koth, d = dist(b.p, z.c);
-    if (d < z.r * 0.6) return null;
-    // en la estación se entra por el atraque más cercano: primero a la boca y luego al centro
-    if (z.entries.length && d > 9) {
-      const e = z.entries.reduce((a, c) => (dist(c, b.p) < dist(a, b.p) ? c : a));
-      return dist(e, b.p) > 3 ? e : z.c;
-    }
-    return z.c;
-  }
   if (mode === 'ctf' && room.flags) {
     const enemy = b.team === 'red' ? 'blue' : 'red', mine = room.flags[b.team], theirs = room.flags[enemy];
     if (theirs.st === 'carried' && theirs.carrier === b.id) return room.map.bases[b.team];      // la lleva: a casa
