@@ -5532,7 +5532,7 @@ $('mapPicker').innerHTML = Object.entries(MAPS).map(([id, M]) =>
   `<button type="button" role="radio" class="mapOpt" data-map="${id}" aria-checked="false"><span class="mapPic"></span><span class="mapLabel">${M.name}</span></button>`).join('')
   // aleatorio: una tira con todos los mapas; el anfitrión sortea uno distinto en cada partida
   + `<button type="button" role="radio" class="mapOpt rand" data-map="random" aria-checked="false"><span class="mapPic">${Object.keys(MAPS).map(id => `<img alt="" src="${MAP_THUMBS[id]}">`).join('')}</span>`
-  + `<span class="mapLabel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm2.5 3a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm9 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM12 10.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM7.5 15a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm9 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/></svg>Aleatorio <small>Cambia en cada partida</small></span></button>`;
+  + `<span class="mapLabel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm2.5 3a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm9 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM12 10.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM7.5 15a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm9 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/></svg><span class="rt">Aleatorio<small>Cambia en cada partida</small></span></span></button>`;
 $('mapPicker').addEventListener('click', e => {
   const b = e.target.closest('.mapOpt'); if (!b || b.disabled) return;
   const sel = $('setMap'); if (sel.value === b.dataset.map) return;
