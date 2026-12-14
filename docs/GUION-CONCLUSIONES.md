@@ -10,9 +10,9 @@ Lo que va en cursiva y con ✍️ solo lo puedes contestar tú.
 |---|---|
 | Fechas | Del 24 de noviembre al 14 de diciembre de 2026 |
 | Versión publicada | <https://gravedad-cero.vercel.app> (Vercel, se publica sola con cada cambio) |
-| Commits en GitHub | 37 (desde el 26 de noviembre, cuando se creó el repositorio) |
+| Commits en GitHub | 39 a 15 de diciembre (desde el 26 de noviembre, cuando se creó el repositorio) |
 | Código del juego | Unas 8.000 líneas solo en los tres archivos principales (`main.js`, `host.js`, `shared.js`) |
-| Cambios documentados | 30 filas en la tabla de la sección 9, cada una con el prompt que la pidió |
+| Cambios documentados | 31 filas en la tabla de la sección 9, cada una con el prompt que la pidió |
 | Fallos documentados | 16 en la tabla de la sección 6, cada uno con cómo se detectó y cómo se arregló |
 | Pruebas automáticas | 12 (`npm test`), más la simulación de equilibrio de armas (`npm run equilibrio`) |
 | Modos y mapas | 5 modos (todos contra todos, equipos, bandera, carrera de armas, oleadas) y varios mapas con rasgos propios |
