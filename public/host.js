@@ -188,6 +188,10 @@ function spawn(room, p) {
 
 function startMatch(room) {
   room.state = 'playing';
+  if (room.settings.randMap && !room.public) {   // mapa aleatorio: uno distinto del de la partida anterior
+    const pool = MAP_IDS.filter(id => id !== room.settings.map);
+    room.settings.map = pool[Math.floor(Math.random() * pool.length)];
+  }
   room.map = buildMap(room.settings.map);
   room.debris = buildDebris(room.map);
   room.shots.clear(); room.results = null; room.mines = []; room.rec = []; room.recShots = []; room.lastKill = null;
@@ -1258,7 +1262,8 @@ export function hostConnection(ws, opts = {}) {
         if (Number.isFinite(s.maxPlayers)) S.maxPlayers = Math.max(2, Math.min(12, Math.round(s.maxPlayers)));
         if (Number.isFinite(s.killTarget)) S.killTarget = Math.max(5, Math.min(50, Math.round(s.killTarget)));
         if (Number.isFinite(s.minutes)) S.minutes = Math.max(2, Math.min(20, Math.round(s.minutes)));
-        if (MAPS[s.map]) S.map = s.map;
+        if (s.map === 'random') S.randMap = true;   // mapa aleatorio: se sortea al empezar cada partida
+        else if (MAPS[s.map]) { S.map = s.map; S.randMap = false; }
         if (MODES[s.mode] && s.mode !== S.mode) { S.mode = s.mode; for (const p of room.players.values()) p.team = null; balanceTeams(room); }
         bcast(room, roomInfo(room));
         break;
@@ -1375,7 +1380,7 @@ export function restoreRoom(b) {
   Object.assign(room.settings, {
     mode: MODES[S.mode] ? S.mode : room.settings.mode, map: MAPS[S.map] ? S.map : room.settings.map,
     difficulty: Object.hasOwn(DIFFICULTY, S.difficulty) ? S.difficulty : room.settings.difficulty,
-    bots: S.bots !== false, caps: S.caps !== false,
+    bots: S.bots !== false, caps: S.caps !== false, randMap: !!S.randMap,
     maxPlayers: Math.max(2, Math.min(12, num(S.maxPlayers, room.settings.maxPlayers))),
     killTarget: Math.max(5, Math.min(50, num(S.killTarget, room.settings.killTarget))),
     minutes: Math.max(2, Math.min(20, num(S.minutes, room.settings.minutes))),

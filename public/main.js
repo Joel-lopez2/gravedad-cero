@@ -193,7 +193,9 @@ game.scene.traverse(o => { if (o.isDirectionalLight) { o.shadow.mapSize.set(2048
 // El mapa se puede cambiar en el lobby: todo lo que depende de él cuelga de mapGroup y se reconstruye.
 // map, ROCKS y DEBRIS_LIST son siempre los mismos objetos (se rellenan de nuevo), porque medio juego los usa.
 let currentMapId = 'hielo';
-let lobbyMap = 'hielo';   // mapa elegido en el menú (se construye al empezar la partida)
+let lobbyMap = 'hielo';
+const mapLabel = v => v === 'random' ? 'Aleatorio' : MAPS[v]?.name || '';
+const mapChoice = s => s.randMap ? 'random' : s.map;   // mapa elegido en el menú (se construye al empezar la partida)
 const map = buildMap(currentMapId);
 const ROCKS = map.asteroids;
 let boundary = null, spaceEnv = null;
@@ -2083,11 +2085,11 @@ function onRoom(m) {
   if (!m.public && !m.training && new URLSearchParams(location.search).get('sala') !== m.code) { history.replaceState(null, '', `?sala=${m.code}`); $('roomIn').value = m.code; }
   const prev = room && room.state;
   // recién entrado como admin con un mapa elegido antes: se le pide al servidor (y se muestra ya, sin volver al otro)
-  if (wantedMap && m.adminId === me.id && m.state === 'lobby' && m.settings.map !== wantedMap) {
+  if (wantedMap && m.adminId === me.id && m.state === 'lobby' && mapChoice(m.settings) !== wantedMap) {
     sendMsg({ t: 'settings', settings: { ...m.settings, map: wantedMap } });
-    m.settings = { ...m.settings, map: wantedMap };
+    m.settings = wantedMap === 'random' ? { ...m.settings, randMap: true } : { ...m.settings, map: wantedMap, randMap: false };
   }
-  if (m.adminId !== me.id || m.settings.map === wantedMap) wantedMap = null;
+  if (m.adminId !== me.id || mapChoice(m.settings) === wantedMap) wantedMap = null;
   room = m;
   if (resuming && !resuming.ok) {   // relevo terminado: ya estás en la sala del nuevo anfitrión
     resuming.ok = true; netNote('');
@@ -2128,6 +2130,7 @@ function onRoom(m) {
     releasePointer();
   }
   if (m.state !== 'playing' || prev !== 'playing') clearMines();
+  if (m.state === 'playing' && prev !== 'playing' && m.settings.randMap) setTimeout(() => showBanner('Mapa aleatorio', `Esta vez toca ${MAPS[m.settings.map]?.name || ''}`, true), 2600);
   if (m.state === 'playing' && prev !== 'playing') { resetMatchXp(); matchFlags = 0; $('rXp').hidden = true; showMatchLoader(); }
   if (m.state === 'lobby' && prev !== 'lobby') setTimeout(showLevelUp, 400);
   if (m.state === 'playing' && matchLoading) renderLoaderPlayers();
@@ -3725,7 +3728,7 @@ function renderScreens() {
       const pub = playKind === 'public';
       $('setMap').disabled = false; $('setMap').value = lobbyMap;   // antes de entrar se puede elegir el mapa (en privadas)
       $('mapCard').classList.toggle('rotating', pub); $('mapStep').hidden = pub;
-      $('mapName').textContent = pub ? 'Los mapas van rotando' : MAPS[lobbyMap].name;
+      $('mapName').textContent = pub ? 'Los mapas van rotando' : mapLabel(lobbyMap);
       btn.disabled = false; btn.textContent = pub ? 'Buscar partida' : 'Crear sala';
       $('playHint').textContent = pub ? `${MODES[publicMode].name} · partida pública` : 'Crea una sala y pasa el código, o únete con el de un amigo.';
       return;
@@ -3745,9 +3748,9 @@ function renderScreens() {
     $('setMode').value = s.mode || 'ffa';
     $('killRow').hidden = isCoop() || isGun(); $('minRow').hidden = isCoop();   // en las oleadas no se gana por derribos ni por tiempo
     $('setDiff').value = s.difficulty || 'normal'; $('setDiff').disabled = !s.bots; $('setCaps').checked = s.caps !== false;
-    $('setBots').checked = s.bots; $('setMax').value = s.maxPlayers; $('setKills').value = s.killTarget; $('setMin').value = s.minutes; $('setMap').value = s.map;
+    $('setBots').checked = s.bots; $('setMax').value = s.maxPlayers; $('setKills').value = s.killTarget; $('setMin').value = s.minutes; $('setMap').value = mapChoice(s);
     $('maxOut').textContent = s.maxPlayers; $('killOut').textContent = s.killTarget; $('minOut').textContent = s.minutes + ' min';
-    $('mapName').textContent = MAPS[s.map].name;
+    $('mapName').textContent = mapLabel(mapChoice(s));
     $('mapImg').alt = `Vista del mapa ${MAPS[s.map].name} desde arriba`;
     $('settingsRead').textContent = admin ? '' :
       `${MODES[s.mode || 'ffa'].name} · hasta ${s.maxPlayers} jugadores${s.bots ? ` (bots en ${(DIFFICULTY[s.difficulty] || DIFFICULTY.normal).name.toLowerCase()})` : ' (sin bots)'} · ${modeGoal(s).text.toLowerCase()} · ${isCoop() ? WAVES.minutes : s.minutes} min`;
@@ -5160,8 +5163,8 @@ function pushSettings(e) {
   if (!room) {
     if (e && e.target === $('setMap')) {
       wantedMap = $('setMap').value; lobbyMap = wantedMap;   // el mapa no se ve en el menú: se construye al empezar la partida (tras la pantalla de carga)
-      $('mapName').textContent = MAPS[wantedMap].name;
-      $('mapImg').alt = `Vista del mapa ${MAPS[wantedMap].name} desde arriba`;
+      $('mapName').textContent = mapLabel(wantedMap);
+      $('mapImg').alt = `Vista del mapa ${mapLabel(wantedMap)} desde arriba`;
     }
     return;
   }
@@ -5526,7 +5529,10 @@ const mapThumbCanvas = document.createElement('canvas'); mapThumbCanvas.width = 
 const MAP_THUMBS = {};
 for (const id of Object.keys(MAPS)) MAP_THUMBS[id] = `assets/mapas/${id}.jpg`;   // vienen con el juego
 $('mapPicker').innerHTML = Object.entries(MAPS).map(([id, M]) =>
-  `<button type="button" role="radio" class="mapOpt" data-map="${id}" aria-checked="false"><span class="mapPic"></span><span class="mapLabel">${M.name}</span></button>`).join('');
+  `<button type="button" role="radio" class="mapOpt" data-map="${id}" aria-checked="false"><span class="mapPic"></span><span class="mapLabel">${M.name}</span></button>`).join('')
+  // aleatorio: una tira con todos los mapas; el anfitrión sortea uno distinto en cada partida
+  + `<button type="button" role="radio" class="mapOpt rand" data-map="random" aria-checked="false"><span class="mapPic">${Object.keys(MAPS).map(id => `<img alt="" src="${MAP_THUMBS[id]}">`).join('')}</span>`
+  + `<span class="mapLabel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm2.5 3a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm9 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM12 10.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM7.5 15a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm9 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/></svg>Aleatorio <small>Cambia en cada partida</small></span></button>`;
 $('mapPicker').addEventListener('click', e => {
   const b = e.target.closest('.mapOpt'); if (!b || b.disabled) return;
   const sel = $('setMap'); if (sel.value === b.dataset.map) return;

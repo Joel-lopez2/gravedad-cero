@@ -1100,3 +1100,12 @@ body.watching #death, body.watching #grabHint, body.watching #lockHint, body.wat
 .pfAch li.got .achIco svg { fill: #3a2300; }
 .pfAch li.got b { color: #ffe3a0; }
 .pfAch li.got small { color: var(--muted); }
+
+/* mapa aleatorio: tira con todos los mapas a lo ancho */
+.mapOpt.rand { grid-column: 1 / -1; }
+.mapOpt.rand .mapPic { display: flex; aspect-ratio: auto; height: 56px; }
+.mapOpt.rand .mapPic img { flex: 1; min-width: 0; filter: saturate(.6) brightness(.55); }
+.mapOpt.rand .mapLabel { display: flex; align-items: center; gap: 7px; padding: 0 10px; top: 0; background: linear-gradient(90deg, rgba(4, 8, 20, .85), rgba(4, 8, 20, .25)); }
+.mapOpt.rand .mapLabel svg { width: 20px; height: 20px; fill: currentColor; flex: none; }
+.mapOpt.rand .mapLabel small { font: 500 11.5px var(--body); color: var(--muted); }
+.mapOpt.rand:hover img, .mapOpt.rand[aria-checked="true"] img { filter: saturate(.9) brightness(.75); }
