@@ -42,6 +42,7 @@ Marcar ✓ si funciona, ✕ si falla (y anotar qué se vio).
 | 6 | Chat rápido y gestos | Tecla B y un número; tecla G y un número. Lo ven los demás. | |
 | 7 | Mapa aleatorio | Elegir «Aleatorio». En cada partida sale un mapa distinto y el aviso. | |
 | 8 | Relevo del anfitrión | En mitad de una partida, **cerrar la pestaña de A**. En unos segundos B o C sigue la partida con el mismo marcador. | |
+| 8b | Anfitrión en segundo plano | A cambia a otra pestaña o minimiza el navegador 1 minuto. B y C siguen jugando con fluidez. | |
 | 9 | Volver tras un corte | B quita el Wi-Fi 5 s y lo vuelve a poner. Vuelve a la partida con sus puntos. | |
 | 10 | Espectador | Sala con máximo 2 jugadores llena. C intenta entrar y pulsa «Mirar la partida». Clic cambia de piloto, espacio vista general. | |
 | 11 | Fin de partida | Al acabar sale la repetición del último derribo y luego el podio con la experiencia. | |

@@ -548,8 +548,8 @@ tr.me td { color: var(--warm); }
 #teamBox button { width: 100%; }
 #teamScore { display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 6px; }
 #teamScore .sc { font: 400 24px/1 'Russo', var(--display); min-width: 42px; padding: 3px 8px; border-radius: 4px; text-align: center; font-variant-numeric: tabular-nums; color: #fff; }
-#teamScore .sc.red { background: rgba(255, 93, 93, .35); box-shadow: inset 0 0 0 1px var(--team-red); }
-#teamScore .sc.blue { background: rgba(77, 163, 255, .35); box-shadow: inset 0 0 0 1px var(--team-blue); }
+#teamScore .sc.red { background: color-mix(in srgb, var(--team-red) 35%, transparent); box-shadow: inset 0 0 0 1px var(--team-red); }
+#teamScore .sc.blue { background: color-mix(in srgb, var(--team-blue) 35%, transparent); box-shadow: inset 0 0 0 1px var(--team-blue); }
 #teamScore .sc.mine { outline: 2px solid #fff; outline-offset: 1px; }
 #scMid { font: 600 12px var(--hudtext, 'Rubik'), sans-serif; color: #cfe6ff; min-width: 70px; text-align: center; line-height: 1.2; }
 #scMid.red { color: var(--team-red); } #scMid.blue { color: var(--team-blue); } #scMid.hot { color: #ffe066; }
@@ -1154,3 +1154,12 @@ body.watching #death, body.watching #grabHint, body.watching #lockHint, body.wat
 .netTest .netOut li.ok { color: #8ff0a8; } .netTest .netOut li.no { color: #ff8fa3; }
 .netVerdict { font: 400 19px var(--display); } .netVerdict.good { color: #6fe08a; } .netVerdict.mid { color: #ffd166; } .netVerdict.bad { color: #ff5c7a; }
 .setRow.netTest { display: grid; grid-template-columns: 1fr; gap: 6px; } .setRow.netTest .setBtn { justify-self: start; }
+
+/* aviso al anfitrión en la sala */
+.hostNote { margin: 0 0 10px; padding: 8px 10px; font-size: 13px; line-height: 1.35; color: var(--muted); background: rgba(111, 243, 255, .07); border: 1px solid rgba(111, 243, 255, .22); border-radius: 8px; }
+.hostNote b { color: var(--ice); }
+.hostNote[hidden] { display: none; }
+
+/* marcador por equipos: la letra del equipo junto al número, para no depender solo del color */
+#teamScore .sc.red::before { content: 'R'; } #teamScore .sc.blue::before { content: 'A'; }
+#teamScore .sc::before { font-size: .55em; opacity: .8; margin-right: 4px; vertical-align: .25em; letter-spacing: 0; }

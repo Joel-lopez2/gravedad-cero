@@ -9,6 +9,7 @@ import {
   buildMap, buildDebris, FLOOR_Y, FLOOR_R, HAZ, GEYSER, geyserOn, devilPos, spinRing, throughRing, pushOut, nearestSurface, segSphere, segAsteroids, mulberry32, streakBuff, HEAD, BODY, AIM_MAGNET, XP, CAPS, DIFFICULTY,
 } from './shared.js';
 import * as S from './sfx.js';
+import { every } from './ticker.js';
 import { openSocket, closeNet, resumeSocket, roomPeer, connStats, testConnection } from './net.js';
 import { SUPABASE } from './config.js';
 import { buildSpace, rockyPlanet } from './space.js';
@@ -37,7 +38,7 @@ const ACTIONS = [
 const DEFAULT_SETTINGS = {
   // controles
   sens: 0.5, adsSens: 0.55, rawInput: true, camSmooth: true, invertY: false, invertX: false,
-  sprintMode: 'hold', aimMode: 'hold', aimAssist: true,
+  sprintMode: 'hold', aimMode: 'hold', aimAssist: true, boardMode: 'hold', grabMode: 'toggle', wheelMode: 'toggle',
   touchpad: /CrOS/.test(navigator.userAgent),   // modo panel táctil: activado de serie en Chromebook
   // cámara
   view: 'third', fov: 100, adsZoom: true, speedFov: true, shake: 1, shoulder: 'right', camDist: 1, vmScale: 1, vmOffset: 0,
@@ -64,6 +65,9 @@ function saveSettings() { try { localStorage.setItem('gc-ajustes', JSON.stringif
 // Colores para daltónicos: el rojo de los rivales se cambia por uno que se distinga en cada tipo de daltonismo
 const ENEMY_COLORS = { off: '#FF4D6D', deuter: '#FFB000', protan: '#FFD23F', tritan: '#FF3BD4' };
 function enemyColor() { return ENEMY_COLORS[settings.colorblind] || ENEMY_COLORS.off; }
+// colores de los equipos: con el modo daltónico se cambia la pareja rojo/azul por una que se distinga en cada tipo
+const TEAM_COLORS = { off: { red: '#ff5d5d', blue: '#4da3ff' }, deuter: { red: '#ff9f1c', blue: '#3d8bff' }, protan: { red: '#ffd23f', blue: '#3d8bff' }, tritan: { red: '#ff4d6d', blue: '#19d3c5' } };
+function teamColor(t) { return (TEAM_COLORS[settings.colorblind] || TEAM_COLORS.off)[t] || TEAMS[t].color; }
 
 // ============================================================ pantalla de carga
 // Una sola pantalla con dos modos: 'boot' (al abrir el juego, con progreso real) y 'match' (al empezar una partida)
@@ -1998,7 +2002,7 @@ const pilotKey = (() => {
 })();
 let lastBk = null, resuming = null, heardAt = 0;
 // latido: cada 2 s se avisa al anfitrión de que sigues aquí; si él lleva 5 s sin mandar nada (cerró la pestaña de golpe), se da por ido
-setInterval(() => {
+every(() => {   // con el reloj del worker: así el latido sigue aunque la pestaña esté en segundo plano
   if (!ws || ws.readyState !== 1 || !room || room.training || !me.id) return;
   sendMsg({ t: 'hb' });
   if (room.hostId !== me.id && lastBk && performance.now() - heardAt > 5000) ws.close();
@@ -2599,9 +2603,13 @@ addEventListener('keydown', e => {
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
   keys.add(e.code);
   const is = a => bound(a, e.code);
-  if (is('board')) { e.preventDefault(); $('board').hidden = !(room && room.state === 'playing'); renderBoard(); }
+  if (is('board')) {   // clasificación: mientras se mantiene la tecla, o un toque la abre y otro la cierra
+    e.preventDefault();
+    const open = settings.boardMode === 'toggle' ? (e.repeat ? !$('board').hidden : $('board').hidden) : true;
+    $('board').hidden = !(open && room && room.state === 'playing'); if (!$('board').hidden) renderBoard();
+  }
   if (!e.repeat) {
-    if (is('grab')) toggleGrab();
+    if (is('grab') && !(settings.grabMode === 'hold' && me.grab)) toggleGrab();   // «mantener»: te sueltas al soltar la tecla
     if (is('help')) { clearTimeout(legendTimer); $('legend').classList.toggle('folded'); }
     if (is('reload')) reload();
     if (is('charge')) fireCharge();
@@ -2611,8 +2619,8 @@ addEventListener('keydown', e => {
     if (is('sprint') && settings.sprintMode === 'toggle') sprintLatch = !sprintLatch;
     if (is('aim') && aimToggles()) aimLatch = !aimLatch;
     if (is('fire')) tryFire(performance.now());
-    if (is('emote')) { toggleChat(false); toggleEmotes(); }
-    else if (is('chat')) toggleChat();
+    if (is('emote')) { toggleChat(false); toggleEmotes(settings.wheelMode === 'hold' ? true : undefined); }
+    else if (is('chat')) toggleChat(settings.wheelMode === 'hold' ? true : undefined);
     else if (emoteOpen() && /^(Digit|Numpad)[1-4]$/.test(e.code)) doEmote(EMOTES[+e.code.slice(-1) - 1][0]);
     else if (chatOpen() && /^(Digit|Numpad)[1-6]$/.test(e.code)) doChat(+e.code.slice(-1) - 1);
   }
@@ -2620,7 +2628,12 @@ addEventListener('keydown', e => {
   if (['Space', 'ArrowUp', 'ArrowDown', 'Tab'].includes(e.code) && room && room.state === 'playing') e.preventDefault();
 });
 addEventListener('keydown', e => { if (me.watch && room && room.state === 'playing' && e.code === 'Space') { e.preventDefault(); watchFree = !watchFree; } });
-addEventListener('keyup', e => { keys.delete(e.code); if (bound('board', e.code)) $('board').hidden = true; });
+addEventListener('keyup', e => {
+  keys.delete(e.code);
+  if (bound('board', e.code) && settings.boardMode !== 'toggle') $('board').hidden = true;
+  if (bound('grab', e.code) && settings.grabMode === 'hold' && me.grab) releaseGrab();
+  if (settings.wheelMode === 'hold') { if (bound('emote', e.code)) toggleEmotes(false); if (bound('chat', e.code)) toggleChat(false); }   // ruedas «mantener»: se cierran al soltar
+});
 addEventListener('blur', () => { keys.clear(); fireHeld = false; fireLatch = false; });
 document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement) fireLatch = false; });
 
@@ -3743,11 +3756,12 @@ function renderScreens() {
     $('mapCard').classList.toggle('rotating', !!room.public); $('mapStep').hidden = true;
     $('roomTitle').textContent = room.public ? `Pública · ${MODES[room.settings.mode].name}` : 'Sala privada';
     $('codeBox').hidden = !!room.public; $('codeVal').textContent = room.code;
+    $('hostNote').hidden = room.hostId !== me.id || room.training;
     const humansIn = room.players.filter(p => !p.bot).length;
     $('rosterHead').innerHTML = `Jugadores <span>${humansIn} / ${room.settings.maxPlayers}</span>`;
     const teamed = MODES[room.settings.mode]?.team && !isCoop();
     const order = teamed ? [...room.players].sort((a, b) => (a.team || '').localeCompare(b.team || '')) : room.players;
-    $('roster').innerHTML = order.map(p => `<li class="${teamed && p.team ? 'teamed' : ''}" style="${teamed && p.team ? `--t:${TEAMS[p.team].color}` : ''}"><span class="dot" style="background:${p.color}"></span>${esc(p.name)}<span class="tag">${SPECIES_NAMES[p.species] || ''}${p.id === room.adminId ? ' · admin' : ''}</span>${teamed && p.team ? `<span class="teamChip" style="--t:${TEAMS[p.team].color}">${TEAMS[p.team].name}</span>` : ''}</li>`).join('');
+    $('roster').innerHTML = order.map(p => `<li class="${teamed && p.team ? 'teamed' : ''}" style="${teamed && p.team ? `--t:${teamColor(p.team)}` : ''}"><span class="dot" style="background:${p.color}"></span>${esc(p.name)}<span class="tag">${SPECIES_NAMES[p.species] || ''}${p.id === room.adminId ? ' · admin' : ''}</span>${teamed && p.team ? `<span class="teamChip" style="--t:${teamColor(p.team)}">${TEAMS[p.team].name}</span>` : ''}</li>`).join('');
     $('teamBox').hidden = !teamed;
     if (teamed) $('teamBtn').textContent = `Cambiar al equipo ${myTeam() === 'red' ? 'Azul' : 'Rojo'}`;
     const admin = room.adminId === me.id, s = room.settings;
@@ -3797,7 +3811,7 @@ function renderScreens() {
     $('resultsTable').innerHTML = '<li class="head"><span></span><span>Piloto</span><span class="num">Derrib.</span><span class="num">Asist.</span><span class="num">Caídas</span></li>' +
       r.map((p, i) => {
         const key = lookKey(p.species, p.color, p.accessory || 'none'), url = thumbs.get(key);
-        return `<li class="${p.id === me.id ? 'me' : ''}${p.team ? ' t-' + p.team : ''}" style="${p.team ? `--t:${TEAMS[p.team].color}` : ''}"><span class="pos">${i + 1}</span><span class="who"><span class="rface" data-key="${key}" style="--c:${p.color}">${url ? `<img alt="" src="${url}">` : ''}</span><span>${esc(p.name)}${p.bot ? ' <small>bot</small>' : ''}</span></span><span class="num">${p.kills}</span><span class="num">${p.assists || 0}</span><span class="num">${p.deaths}</span></li>`;
+        return `<li class="${p.id === me.id ? 'me' : ''}${p.team ? ' t-' + p.team : ''}" style="${p.team ? `--t:${teamColor(p.team)}` : ''}"><span class="pos">${i + 1}</span><span class="who"><span class="rface" data-key="${key}" style="--c:${p.color}">${url ? `<img alt="" src="${url}">` : ''}</span><span>${esc(p.name)}${p.bot ? ' <small>bot</small>' : ''}</span></span><span class="num">${p.kills}</span><span class="num">${p.assists || 0}</span><span class="num">${p.deaths}</span></li>`;
       }).join('');
     for (const p of r) wantThumb(lookKey(p.species, p.color, p.accessory || 'none'));
     if (!endedAt && !replayOn()) { endedAt = performance.now(); buildPodium(r); }
@@ -3808,7 +3822,7 @@ function renderBoard() {
   if (!room) return;
   const ps = room.players.filter(p => !p.al).sort((a, b) => (a.team || '').localeCompare(b.team || '') || b.kills - a.kills || a.deaths - b.deaths);
   $('boardTable').innerHTML = '<tr><th>Jugador</th><th class="n">Derribos</th><th class="n">Asist.</th><th class="n">Caídas</th></tr>' +
-    ps.map(p => `<tr class="${p.id === me.id ? 'me' : ''}"><td>${p.team && !isCoop() ? `<span class="teamChip" style="--t:${TEAMS[p.team].color};margin:0 8px 0 0">${TEAMS[p.team].name}</span>` : ''}<span class="dot" style="background:${p.color};vertical-align:middle;margin-right:8px"></span>${esc(p.name)}${p.bot ? ' <small>(bot)</small>' : ''}</td><td class="n">${p.kills}</td><td class="n">${p.assists || 0}</td><td class="n">${p.deaths}</td></tr>`).join('');
+    ps.map(p => `<tr class="${p.id === me.id ? 'me' : ''}"><td>${p.team && !isCoop() ? `<span class="teamChip" style="--t:${teamColor(p.team)};margin:0 8px 0 0">${TEAMS[p.team].name}</span>` : ''}<span class="dot" style="background:${p.color};vertical-align:middle;margin-right:8px"></span>${esc(p.name)}${p.bot ? ' <small>(bot)</small>' : ''}</td><td class="n">${p.kills}</td><td class="n">${p.assists || 0}</td><td class="n">${p.deaths}</td></tr>`).join('');
 }
 
 // ============================================================ modos de juego y equipos (cliente)
@@ -3851,7 +3865,7 @@ function buildModeVisuals() {
   if (mode === 'ctf') {
     flagVis = {};
     for (const t of ['red', 'blue']) {
-      const col = new THREE.Color(TEAMS[t].color), b = map.bases[t];
+      const col = new THREE.Color(teamColor(t)), b = map.bases[t];
       // base: plataforma hexagonal con aro y un haz de luz del color del equipo
       const pad = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 3, 0.5, 6), new THREE.MeshStandardMaterial({ color: '#2b3245', metalness: 0.6, roughness: 0.4 }));
       pad.position.set(b[0], b[1] - 1.6, b[2]); modeGroup.add(pad);
@@ -4561,7 +4575,7 @@ const emoteOpen = () => !$('emoteWheel').hidden;
 function toggleEmotes(on = !emoteOpen()) {
   if (on && !(room && (room.state === 'playing' || room.state === 'ended'))) return;
   $('emoteWheel').hidden = !on;
-  clearTimeout(emoteTimer); if (on) emoteTimer = setTimeout(() => toggleEmotes(false), 4000);
+  clearTimeout(emoteTimer); if (on && settings.wheelMode !== 'hold') emoteTimer = setTimeout(() => toggleEmotes(false), 4000);
 }
 function doEmote(id) {
   toggleEmotes(false);
@@ -4590,7 +4604,7 @@ function toggleChat(on = !chatOpen()) {
   if (on && !(room && (room.state === 'playing' || room.state === 'ended'))) return;
   if (on) toggleEmotes(false);
   $('chatWheel').hidden = !on;
-  clearTimeout(chatTimer); if (on) chatTimer = setTimeout(() => toggleChat(false), 4000);
+  clearTimeout(chatTimer); if (on && settings.wheelMode !== 'hold') chatTimer = setTimeout(() => toggleChat(false), 4000);
 }
 function doChat(i) {
   toggleChat(false);
@@ -5167,7 +5181,7 @@ function renderLoaderPlayers() {
   const box = $('ldPlayers');
   if (MODES[s.mode || 'ffa'].team && !isCoop()) {
     const mine = myTeam();
-    const col = t => `<li class="teamCol${t === mine ? ' mine' : ''}" style="--t:${TEAMS[t].color}"><h4>Equipo ${TEAMS[t].name}${t === mine ? ' <span>tu equipo</span>' : ''}</h4><ul>${ps.filter(p => p.team === t).map(chip).join('')}</ul></li>`;
+    const col = t => `<li class="teamCol${t === mine ? ' mine' : ''}" style="--t:${teamColor(t)}"><h4>Equipo ${TEAMS[t].name}${t === mine ? ' <span>tu equipo</span>' : ''}</h4><ul>${ps.filter(p => p.team === t).map(chip).join('')}</ul></li>`;
     box.classList.add('teams');
     box.innerHTML = col('red') + '<li class="vs">VS</li>' + col('blue');
   } else {
@@ -5262,6 +5276,9 @@ const SETTINGS_UI = {
     ['Acciones', [
       { k: 'sprintMode', t: 'chips', label: 'Acelerón', opts: [['hold', 'Mantener'], ['toggle', 'Alternar']] },
       { k: 'aimMode', t: 'chips', label: 'Apuntar', opts: [['hold', 'Mantener'], ['toggle', 'Alternar']] },
+      { k: 'boardMode', t: 'chips', label: 'Clasificación', opts: [['hold', 'Mantener'], ['toggle', 'Alternar']] },
+      { k: 'grabMode', t: 'chips', label: 'Agarrarse', opts: [['hold', 'Mantener'], ['toggle', 'Alternar']], note: 'Con «Mantener» sigues agarrado a la roca mientras tengas la tecla pulsada.' },
+      { k: 'wheelMode', t: 'chips', label: 'Gestos y chat rápido', opts: [['hold', 'Mantener'], ['toggle', 'Alternar']], note: 'Con «Mantener», la rueda se abre mientras tienes pulsada G o B y eliges con un número.' },
       { k: 'aimAssist', t: 'toggle', label: 'Ayuda al apuntar', note: 'La mira se frena un poco al pasar por encima de un rival.' },
     ]],
     ['Teclas', [{ t: 'binds' }]],
@@ -5327,7 +5344,7 @@ const SETTINGS_UI = {
       { k: 'hudOpacity', t: 'range', label: 'Opacidad del HUD', min: 40, max: 100, step: 5, scale: 100, fmt: pct },
       { k: 'hudScale', t: 'range', label: 'Tamaño del HUD', min: 75, max: 125, step: 5, scale: 100, fmt: pct },
       { k: 'colorblind', t: 'chips', label: 'Modo daltónico', opts: [['off', 'No'], ['deuter', 'Deuteranopía'], ['protan', 'Protanopía'], ['tritan', 'Tritanopía']],
-        note: 'Cambia el color de los rivales (marcadores, mapa, mira y avisos de daño).' },
+        note: 'Cambia el color de los rivales (marcadores, mapa, mira y avisos de daño) y el de los dos equipos (sala, marcador, bases y banderas). El marcador lleva además la letra de cada equipo.' },
     ]],
   ] },
   red: { name: 'Red', groups: [
@@ -5491,6 +5508,7 @@ let lastEnemyColor = null;
 function applyHud() {
   const root = document.documentElement.style, enemy = enemyColor();
   root.setProperty('--enemy', enemy);
+  root.setProperty('--team-red', teamColor('red')); root.setProperty('--team-blue', teamColor('blue'));
   root.setProperty('--hud-op', settings.hudOpacity); root.setProperty('--hud-zoom', settings.hudScale);
   if (typeof NAME_TAGS !== 'undefined') resizeNameTags();
   root.setProperty('--hit-body', settings.hitBody); root.setProperty('--hit-head', settings.hitHead);

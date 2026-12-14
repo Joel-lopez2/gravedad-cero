@@ -7,6 +7,7 @@ import {
   MODES, CTF, modeGoal, WEAPONS, ABILITIES, validLoadout, fitLoadout, nearestSurface, FLOOR_Y, FLOOR_R, HAZ, GEYSER, geyserOn, devilPos, spinRing, throughRing,
   XP, levelFromXp, UNLOCKS, colorLevel, CAPS, DIFFICULTY, ALIENS, WAVES, GUN_ORDER, QUICK_CHAT,
 } from './shared.js';
+import { every } from './ticker.js';   // reloj que sigue a su ritmo aunque la pestaña del anfitrión no se vea
 
 const MAX_ROOMS = 20, MSG_PER_SEC = 120, MSG_BURST = 240, CHATTY_PER_SEC = 4;
 // nombre visible: sin caracteres de control ni espacios de sobra
@@ -14,7 +15,7 @@ const cleanName = n => String(n || '').replace(/[\u0000-\u001f\u007f-\u009f\u200
 const rooms = new Map();
 const BOT_WEAPONS = ['blaster', 'sniper', 'shotgun', 'singularity', 'medusa', 'prism', 'eel'];
 // hasta qué distancia dispara un bot con cada arma
-const BOT_RANGE = { blaster: 70, sniper: 999, shotgun: 18, singularity: 34, medusa: 45, prism: 75, eel: 24 };
+const BOT_RANGE = { blaster: 70, sniper: 999, shotgun: 18, singularity: 34, medusa: 45, prism: 75, eel: 27 };
 const BOT_DIST = { shotgun: [6, 12], eel: [9, 18], sniper: [32, 50] };   // dónde se coloca según su arma principal
 // arma que lleva en la mano alguien ahora mismo; se avisa a todos para que la vean cambiar
 function holdWeapon(room, p, w) { if (p.curW === w) return; p.curW = w; bcast(room, { t: 'wpn', id: p.id, w }); }
@@ -1435,7 +1436,7 @@ export function restoreRoom(b) {
 let snapAcc = 0, loop = null, bkAcc = 0;
 export function startHostLoop() {
   if (loop) return;
-  loop = setInterval(() => {
+  loop = every(() => {
   const t = now();
   snapAcc += TICK;
   const doSnap = snapAcc >= 0.05; if (doSnap) snapAcc = 0;
@@ -1472,4 +1473,4 @@ export function startHostLoop() {
   }
 }, TICK * 1000);
 }
-export function stopHostLoop() { clearInterval(loop); loop = null; rooms.clear(); }
+export function stopHostLoop() { if (loop) loop(); loop = null; rooms.clear(); }

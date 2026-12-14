@@ -9,7 +9,8 @@
   },
   "scripts": {
     "start": "node server/server.js",
-    "test": "node --test \"tests/*.test.js\""
+    "test": "node --test \"tests/*.test.js\"",
+    "equilibrio": "node tools/equilibrio.js"
   },
   "dependencies": {}
 }

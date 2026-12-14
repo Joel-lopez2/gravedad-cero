@@ -18,14 +18,14 @@ export const WEAPONS = {
   singularity: { id: 'singularity', name: 'Singularidad', speed: 34, life: 1.1, damage: 0, interval: 0.9, ammo: 3, reload: 2.8, recoil: 2.5, pellets: 1, spread: 0, zoom: 0.7,
     hole: { time: 1.6, pull: 14, force: 26, radius: 8, damage: 105, push: 14 },
     desc: 'Lanza un agujero negro que atrae a los rivales y acaba explotando.' },
-  medusa: { id: 'medusa', name: 'Medusa', speed: 44, life: 1.7, damage: 15, interval: 0.6, ammo: 8, reload: 2.0, recoil: 0.8, pellets: 3, spread: 0.1, zoom: 0.7,
-    homing: { turn: 0.9, range: 45, cone: 0.5 },
+  medusa: { id: 'medusa', name: 'Medusa', speed: 44, life: 1.7, damage: 13, interval: 0.6, ammo: 8, reload: 2.0, recoil: 0.8, pellets: 3, spread: 0.1, zoom: 0.7,
+    homing: { turn: 0.8, range: 45, cone: 0.5 },
     desc: 'Suelta tres larvas que persiguen un poco al rival.' },
   prism: { id: 'prism', name: 'Prisma', speed: 120, life: 1.6, damage: 36, interval: 0.28, ammo: 14, reload: 1.8, recoil: 0.5, pellets: 1, spread: 0, zoom: 0.55,
     bounces: 2,
     desc: 'Esquirlas de cristal que rebotan hasta dos veces en rocas y paredes.' },
-  eel: { id: 'eel', name: 'Anguila', speed: 400, life: 0.1, damage: 17, interval: 0.13, ammo: 40, reload: 1.9, recoil: 0.1, pellets: 1, spread: 0, zoom: 0.75,
-    beam: { range: 26, radius: 1.35, jump: 11, jumps: 2, jumpK: 0.6 },
+  eel: { id: 'eel', name: 'Anguila', speed: 400, life: 0.1, damage: 18, interval: 0.13, ammo: 40, reload: 1.9, recoil: 0.1, pellets: 1, spread: 0, zoom: 0.75,
+    beam: { range: 29, radius: 1.35, jump: 11, jumps: 2, jumpK: 0.6 },
     desc: 'Rayo eléctrico de corto alcance que salta a otros rivales cercanos.' },
 };
 export const BLASTER = WEAPONS.blaster;
