@@ -876,7 +876,7 @@ body.touch #radarBox { transform: scale(.72); transform-origin: left top; }
 #passPick .st.lock { color: var(--muted); }
 #passPick button { margin-top: 8px; justify-self: start; }
 #passPanel { position: absolute; left: 32px; right: 32px; bottom: 22px; pointer-events: auto; }
-#passTrack { list-style: none; margin: 0; padding: 8px 4px 6px; display: flex; gap: 12px; overflow-x: auto; scroll-behavior: smooth; scrollbar-width: thin; }
+#passTrack { list-style: none; margin: 0; padding: 8px 4px 6px; display: flex; gap: 12px; overflow-x: auto; scroll-behavior: smooth; }
 .pslot { flex: 0 0 auto; display: grid; gap: 8px; justify-items: center; position: relative; }
 /* línea de niveles bajo las casillas: rellena hasta tu nivel */
 .pslot::after { content: ''; position: absolute; left: -6px; right: -6px; bottom: 13px; height: 4px; background: rgba(159, 179, 214, .25); z-index: 0; }
@@ -1109,3 +1109,26 @@ body.watching #death, body.watching #grabHint, body.watching #lockHint, body.wat
 .mapOpt.rand .mapLabel svg { width: 20px; height: 20px; fill: currentColor; flex: none; }
 .mapOpt.rand .mapLabel small { font: 500 11.5px var(--body); color: var(--muted); }
 .mapOpt.rand:hover img, .mapOpt.rand[aria-checked="true"] img { filter: saturate(.9) brightness(.75); }
+
+/* ---------- barras de desplazamiento: finas, del color del cristal del juego ---------- */
+/* Chrome / Edge / Safari: barra estrecha con un tirador redondeado que brilla al pasar el ratón */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: rgba(4, 8, 20, .35); border-radius: 999px; margin: 6px; }
+::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, rgba(111, 243, 255, .75), rgba(77, 140, 255, .65));
+  border-radius: 999px; border: 3px solid transparent; background-clip: padding-box; min-height: 40px;
+}
+::-webkit-scrollbar-thumb:hover { background: linear-gradient(180deg, #8ff6ff, #5fa0ff); background-clip: padding-box; border-width: 2px; }
+::-webkit-scrollbar-thumb:active { background: var(--crystal); background-clip: padding-box; border-width: 2px; }
+::-webkit-scrollbar-thumb:horizontal { background: linear-gradient(90deg, rgba(111, 243, 255, .75), rgba(77, 140, 255, .65)); background-clip: padding-box; min-width: 40px; }
+::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+/* Firefox (no admite lo anterior): barra fina con los mismos colores */
+@supports not selector(::-webkit-scrollbar) {
+  * { scrollbar-width: thin; scrollbar-color: rgba(111, 243, 255, .7) rgba(4, 8, 20, .35); }
+}
+/* los paneles con desplazamiento no empujan la página de detrás ni bailan al aparecer la barra */
+#matchPanel, #shelf, #profilePanel, #results, #viewPlay, #passTrack { overscroll-behavior: contain; }
+#matchPanel, #shelf, #profilePanel { scrollbar-gutter: stable; }
+/* el pase se desplaza en horizontal: su barra, un poco más gruesa para poder arrastrarla */
+#passTrack::-webkit-scrollbar { height: 12px; }
