@@ -1,10 +1,18 @@
 # Gravedad Cero — documentación del DevChallenge 3
 
 **Proyecto intermodular DAM · INS Baix Camp**
-Juego multijugador en el navegador hecho con agentes de IA, del 24 al 27 de noviembre de 2026.
+Juego multijugador en el navegador hecho con agentes de IA, del 24 de noviembre al 14 de diciembre de 2026.
+Se puede jugar en <https://gravedad-cero.vercel.app>.
 
 > Los apartados marcados con ✍️ son para que el alumno los complete o los diga con sus propias palabras en la
 > exposición. Son opiniones y decisiones suyas, y el agente no debe inventarlas.
+
+**Contenido:** 1. El juego en una frase · 2. Herramientas de IA · 3. La idea · 4. Los prompts más importantes ·
+5. ¿Hubo que investigar? · 6. ¿Funcionó todo a la primera? · 7. Tecnología · 8. Cómo ejecutarlo y probarlo ·
+9. Historial de cambios · 10. Conclusiones · 11. Límites conocidos
+
+**Otros documentos:** [guía de prueba en clase](PRUEBA-EN-CLASE.md) · [equilibrio de armas](EQUILIBRIO.md) ·
+[guion para las conclusiones y la exposición](GUION-CONCLUSIONES.md) · [conversación con el agente](conversacion-con-claude.md)
 
 ---
 
@@ -150,7 +158,7 @@ No. Estos son ejemplos reales de lo que falló y cómo se corrigió, ya sea refo
   que piden el código secreto del piloto (`supabase/esquema.sql`).
 - **Publicación:** **Vercel**, como web estática (`vercel.json`, carpeta `public`). Ya no hace falta Render.
 - **Control de versiones:** **Git** y GitHub (repositorio privado).
-- **Tamaño:** unas 9.000 líneas de código propio y 35 modelos 3D generados con IA en el juego (otros 4 se
+- **Tamaño:** casi 10.000 líneas de JavaScript propio (con las pruebas; unas 9.000 a 27 de noviembre) y 35 modelos 3D generados con IA en el juego (otros 4 se
   generaron y se retiraron porque no daban la calidad necesaria).
 
 ### Sobre Git
@@ -158,12 +166,12 @@ No. Estos son ejemplos reales de lo que falló y cómo se corrigió, ya sea refo
 El enunciado recomienda usar Git desde el principio porque el agente «la pot liar parda». Aquí **Git llegó tarde**:
 durante los primeros días el agente hacía **copias de seguridad** (`.bak`, más de 60) antes de cada cambio grande,
 y el repositorio se creó al preparar la publicación. Desde entonces cada cambio aprobado es un commit con un
-mensaje que explica el porqué (10 commits a 27 de noviembre). ✍️ *Lección aprendida: pedirle al agente desde el
+mensaje que explica el porqué (10 commits a 27 de noviembre, 37 a 14 de diciembre). ✍️ *Lección aprendida: pedirle al agente desde el
 primer mensaje que trabaje con Git y haga un commit por cada cambio aprobado.*
 
 ---
 
-## 8. Cómo ejecutarlo
+## 8. Cómo ejecutarlo y probarlo
 
 **Online:** https://gravedad-cero.vercel.app (publicado con Vercel; cada cambio que se sube a GitHub se publica solo).
 Para jugar con alguien: uno crea una sala privada y pasa el enlace `https://gravedad-cero.vercel.app/?sala=CODIGO`.
@@ -182,9 +190,19 @@ npm start
 Abrir `http://localhost:8090` (el servidor local solo sirve los archivos). Para jugar varios desde el mismo ordenador,
 abrir varias pestañas. En internet, la versión de Vercel funciona igual: uno crea la sala y pasa el código.
 
+**Pruebas:**
+
+```powershell
+npm test            # 12 pruebas: reglas y una partida simulada con bots en cada modo (unos 7 segundos)
+npm run equilibrio  # 60 partidas solo con bots para medir las armas (unos 8 minutos)
+```
+
+No necesitan navegador: ejecutan `host.js` en Node con un reloj simulado. Lo que no pueden probar (redes reales,
+varios ordenadores, lo que se ve en pantalla) está en la [guía de prueba en clase](PRUEBA-EN-CLASE.md).
+
 ---
 
-## 9. Últimos cambios (27 de noviembre, después de la primera documentación)
+## 9. Historial de cambios (del 27 de noviembre al 14 de diciembre)
 
 Tras preparar la documentación se siguió jugando y puliendo. Estos fueron los prompts y lo que cambió:
 
@@ -213,6 +231,7 @@ Tras preparar la documentación se siguió jugando y puliendo. Estos fueron los 
 | «Que se vea más» (casilla Aleatorio, 14 de diciembre) | La casilla **Aleatorio** del selector de mapas pasaba desapercibida: las fotos salían muy oscuras y el texto era pequeño. Ahora es más alta, las fotos de los mapas se ven con su color, el dado va en un cuadro naranja que brilla, el título es más grande con «Cambia en cada partida» debajo y la casilla tiene un borde naranja. Comprobado en el navegador. |
 | «Ahora haz el bloque 1» y «Sí, adelante» (14 de diciembre) | **Red de colegio, pruebas reales y rendimiento.** *Conexión*: en Ajustes hay una sección nueva, **Red**, con «Probar mi conexión», que en unos segundos dice si la red deja jugar (Conexión directa, Solo reenviada o Bloqueada) y qué falla (servidor de salas, UDP directo, servidor de reenvío). Si al unirse la conexión directa no pasa en 9 s, el juego lo reintenta solo forzando el servidor de reenvío (TURN), en lugar de dar el error de antes. En partida, bajo el reloj, sale el ping en milisegundos con un punto de color y si va Directa o Reenviada (el anfitrión ve «Anfitrión»); se puede ocultar. *Pruebas automáticas*: `npm test` ejecuta 12 pruebas con el ejecutor de Node, sin navegador. Comprueban las reglas (niveles, desbloqueos, habilidades por nivel, objetivos de cada modo, mapas, choques de los disparos) y simulan una partida entera con bots en cada modo con un reloj falso, así dos minutos de juego pasan en un segundo: que llegan posiciones, que hay disparos y derribos, que termina y vuelve a la sala, y que el espectador no ocupa sitio. *Guía de prueba en clase* (`docs/PRUEBA-EN-CLASE.md`): tablas para anotar la prueba con varios ordenadores reales (conexión, 12 pruebas de partida, FPS de cada equipo y problemas). *Rendimiento*: calidad nueva **Mínima** (resolución al 55 %, sin sombras, brillos, cristales ni meteoritos, menús a 30 FPS); si en partida se va por debajo de 25 FPS unos segundos, sale una vez el aviso «El juego va lento en este ordenador» con un botón para activarla; y un **contador de FPS** opcional junto al ping. Probado en el navegador: la prueba de conexión, una invitada unida solo por reenvío (25 ms · Reenviada) y el paso a calidad mínima, sin errores; falta la prueba con ordenadores reales. |
 | «Ahora haz el bloque 4» y «Sí, adelante» (14 de diciembre) | **Arreglos y pulido.** *Anfitrión en segundo plano*: los navegadores frenan los relojes de una pestaña que no se ve (como mucho una vez por segundo), y como la partida corre en el navegador del anfitrión, si cambiaba de pestaña iba a tirones para todos. Ahora el reloj de la partida y el latido van en un *worker* (`public/ticker.js`), un hilo aparte que el navegador no frena así; en Node (las pruebas) se usa el reloj normal. En la sala, el anfitrión ve «Eres el anfitrión: la partida corre en tu navegador…». *Accesibilidad*: el modo daltónico cambia también los colores de los dos equipos (naranja/azul, amarillo/azul o rojo/turquesa según el tipo) en la sala, la clasificación, el marcador, las bases y las banderas; el marcador lleva la letra de cada equipo (R y A) para no depender solo del color. Nuevas opciones de «Mantener / Alternar» para la clasificación, agarrarse y las ruedas de gestos y chat rápido. *Equilibrio de armas*: `npm run equilibrio` juega 60 partidas solo con bots con reloj simulado y saca una tabla por arma; la Medusa se salía (+17 %, 35 % de victorias) y la Anguila se quedaba corta (−12 %), así que se bajó el daño de la Medusa (15 → 13, persigue algo menos) y se subió la Anguila (daño 17 → 18, alcance 26 → 29 m). La distancia entre la mejor y la peor arma bajó de 29 a 18 puntos; tablas en `docs/EQUILIBRIO.md`. Probado en el navegador (aviso del anfitrión, colores daltónicos y letras en el marcador, clasificación alternada, rueda mantenida, reloj del worker a 30 pasos por segundo) y con `npm test`. No se pudo simular una pestaña de verdad en segundo plano en el navegador de prueba: queda para la prueba en clase. |
+| «Ahora haz el bloque 5» y «Sí, adelante» (15 de diciembre) | **Documentación al día.** Las conclusiones de la sección 10 son del alumno, así que el agente no las escribe: prepara `docs/GUION-CONCLUSIONES.md`, con los datos reales del proyecto (37 commits, 30 cambios y 16 fallos documentados, 12 pruebas), ejemplos de lo que hizo bien y mal la IA, las preguntas que solo puede contestar el alumno y un guion de exposición de 5 minutos con plan B si falla la red. Se corrige lo que había quedado desfasado: la sección 11 decía que si el anfitrión sale la sala se cierra y que debe tener la pestaña delante, y las dos cosas ya están resueltas (relevo y reloj en un *worker*); ahora separa los límites que siguen siendo ciertos de los ya resueltos. La sección 8 explica `npm test` y `npm run equilibrio`, la 9 pasa a llamarse «Historial de cambios», las fechas del encabezado llegan al 14 de diciembre y hay un índice con enlaces a los otros documentos. Se comprobó que todos los enlaces entre documentos apuntan a archivos que existen. |
 
 **Lo que muestran estos cambios sobre trabajar con IA:**
 - Los modelos generados por IA no siempre aguantan de cerca: a la distancia de la primera persona, una pieza hecha
@@ -225,7 +244,7 @@ Tras preparar la documentación se siguió jugando y puliendo. Estos fueron los 
 
 ## 10. Conclusiones ✍️
 
-*Para la exposición, con tus palabras:*
+*Para la exposición, con tus palabras.* Hay un guion con datos reales y preguntas en [GUION-CONCLUSIONES.md](GUION-CONCLUSIONES.md).
 - Qué ha hecho bien el agente y en qué se ha equivocado.
 - Cuánto tiempo crees que habrías tardado sin IA.
 - Qué harías diferente la próxima vez (por ejemplo, Git desde el primer día y un MVP más pequeño antes de añadir mapas).
@@ -233,15 +252,28 @@ Tras preparar la documentación se siguió jugando y puliendo. Estos fueron los 
 
 ---
 
-## 11. Partidas entre navegadores (PeerJS) — límites conocidos
+## 11. Límites conocidos
 
-- **Si el anfitrión sale, la sala se cierra** para todos (no hay migración de anfitrión).
-- **El anfitrión debe tener la pestaña del juego delante**: si la minimiza, el navegador frena sus temporizadores y la
-  partida va a tirones para todos.
-- **Redes que bloquean la conexión directa** (colegio, empresa, datos móviles): al probarlo con otro ordenador salía «La
-  sala no responde». Se añadió un servidor **TURN de Metered** (plan gratis de 500 MB al mes, sin tarjeta) que reenvía la
-  partida cuando el camino directo está cortado. Comprobado forzando una conexión solo por TURN desde la web publicada.
-  Si se acaban los 500 MB del mes, el TURN deja de funcionar hasta el mes siguiente (no cobra nada).
-- **Trampas**: la experiencia la calcula el anfitrión y la guarda cada jugador. Supabase solo acepta que la experiencia
-  suba hasta 6000 por guardado y nunca baje, pero alguien con conocimientos podría trucar algo. Con el servidor propio
-  era más seguro; es el precio de no tener servidor.
+Lo que sigue siendo cierto hoy (14 de diciembre). Varios límites de la primera versión ya están resueltos: se explican al final.
+
+- **Sin servidor propio, el anfitrión es un jugador.** La partida (reglas, bots y proyectiles) corre en el navegador de
+  quien crea la sala. Si su ordenador es lento, la partida va peor para todos.
+- **Hace falta el servidor público de PeerJS** para que los navegadores se encuentren. Es gratuito y no lo controlamos:
+  si un día no funciona, no se pueden crear ni unir salas (el Entrenamiento sí funciona, porque no se conecta con nadie).
+- **Servidor de reenvío (TURN) con límite.** En redes que bloquean la conexión directa (colegio, empresa, datos móviles)
+  la partida pasa por el TURN de Metered, en plan gratuito de 500 MB al mes y sin tarjeta. Si se acaban, deja de
+  funcionar hasta el mes siguiente (no cobra nada). En Ajustes > Red se puede comprobar qué tipo de conexión deja la red.
+- **Trampas.** La experiencia la calcula el anfitrión y la guarda cada jugador. Supabase solo acepta que suba hasta 6000
+  por guardado y nunca baje, pero alguien con conocimientos podría trucar algo. Con un servidor propio sería más seguro;
+  es el precio de no tenerlo.
+- **El equilibrio de armas está medido con bots**, no con personas (ver [EQUILIBRIO.md](EQUILIBRIO.md)).
+- **Falta la prueba con varios ordenadores reales** en la red del instituto ([PRUEBA-EN-CLASE.md](PRUEBA-EN-CLASE.md)).
+
+**Límites de la primera versión que ya están resueltos:**
+
+- *«Si el anfitrión sale, la sala se cierra»*: ahora hay **relevo**. Cada segundo el anfitrión manda una copia de la sala
+  y, si se va, otro jugador sigue la partida con el mismo marcador.
+- *«El anfitrión debe tener la pestaña delante»*: ahora el reloj de la partida va en un *worker* que el navegador no frena
+  en segundo plano (bloque 4). Falta comprobarlo con ordenadores reales.
+- *«La sala no responde» en redes de colegio*: TURN añadido y, desde el bloque 1, si la conexión directa falla al unirse
+  se reintenta sola por el servidor de reenvío.
