@@ -212,7 +212,7 @@
       <div class="atkBar"><span id="atkFill"></span></div>
     </div>
 
-    <div id="matchInfo" class="hpanel"><b id="clock">8:00</b><small id="goal">Primero a 15</small>
+    <div id="matchInfo" class="hpanel"><b id="clock">8:00</b><small id="goal">Primero a 15</small><small id="netBadge" hidden></small>
       <div id="teamScore" hidden><b class="sc red" id="scRed">0</b><span id="scMid"></span><b class="sc blue" id="scBlue">0</b></div>
       <div id="waveBox" hidden></div></div>
     <div id="bossBar" hidden><b>Reina abisal</b><div class="bossTrack"><span id="bossFill"></span></div></div>
@@ -296,6 +296,8 @@
   <!-- Resultados: consola de la nave, con el podio 3D a la izquierda -->
   <!-- relevo de anfitrión: aviso mientras se vuelve a conectar -->
   <div id="netNote" class="hpanel" role="status" hidden><span class="spin" aria-hidden="true"></span><span id="netNoteTxt"></span></div>
+  <!-- aviso: el juego va muy lento en este ordenador -->
+  <div id="perfAsk" class="hpanel" role="alertdialog" aria-labelledby="perfAskT" hidden><b id="perfAskT">El juego va lento en este ordenador</b><small>La calidad mínima quita detalles para que vaya más fluido.</small><div><button type="button" id="perfYes" class="btn">Activar calidad mínima</button><button type="button" id="perfNo" class="setBtn">No, gracias</button></div></div>
   <!-- espectador: a quién estás mirando -->
   <div id="watchTag" class="hpanel"><b id="watchWho"></b><small>Clic: siguiente piloto · Espacio: vista general · Esc: salir</small></div>
   <!-- chat rápido y repetición del derribo final -->

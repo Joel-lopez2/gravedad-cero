@@ -9,7 +9,7 @@ import {
   buildMap, buildDebris, FLOOR_Y, FLOOR_R, HAZ, GEYSER, geyserOn, devilPos, spinRing, throughRing, pushOut, nearestSurface, segSphere, segAsteroids, mulberry32, streakBuff, HEAD, BODY, AIM_MAGNET, XP, CAPS, DIFFICULTY,
 } from './shared.js';
 import * as S from './sfx.js';
-import { openSocket, closeNet, resumeSocket, roomPeer } from './net.js';
+import { openSocket, closeNet, resumeSocket, roomPeer, connStats, testConnection } from './net.js';
 import { SUPABASE } from './config.js';
 import { buildSpace, rockyPlanet } from './space.js';
 import { buildCharacter, buildBlaster, buildSniper, buildShotgun, buildArmFor, cloneCharMat, applyDetail, SPECIES_GROUPS, CHAR_MODELS } from './characters.js';
@@ -47,7 +47,7 @@ const DEFAULT_SETTINGS = {
   crosshair: 'circulo', crossColor: '#f4fbff', crossSize: 1, crossThick: 2, crossGap: 9, crossDot: true, crossDynamic: true,
   hitBody: '#ffd08a', hitHead: '#ff5c7a', dmgNumbers: true, hudOpacity: 1, hudScale: 1, colorblind: 'off',
   names: 'all', nameSize: 0.7, anon: false, keysHint: true,
-  quality: 'auto', dynRes: true,
+  quality: 'auto', dynRes: true, lite: false, showFps: false, netBadge: true,
   // audio
   sound: true, music: true, volMaster: 1, volSfx: 1, volMusic: 0.8, volShots: 0.55, audioProfile: 'normal', hrtf: false, muteHidden: true,
   binds: Object.fromEntries(ACTIONS.map(([k, , d]) => [k, [...d]])),
@@ -150,9 +150,11 @@ let prFrame = 0, dynScale = 1;
 // ---------- calidad según el ordenador ----------
 // Presets: cambiar de preset rellena las opciones de gráficos (sombras, partículas, brillos...) y luego se pueden retocar.
 const QUALITY = {
-  low: { renderScale: 0.7, shadows: 'off', particles: 'low', bloom: false, reflections: false, edges: false },
-  mid: { renderScale: 0.85, shadows: 'low', particles: 'low', bloom: true, reflections: true, edges: false },
-  high: { renderScale: 1, shadows: 'high', particles: 'high', bloom: true, reflections: true, edges: true },
+  // mínima: para portátiles muy flojos (menos resolución, sin cristales ni meteoritos, menús a 30 FPS)
+  min: { renderScale: 0.55, shadows: 'off', particles: 'low', bloom: false, reflections: false, edges: false, lite: true, menuFpsCap: 30 },
+  low: { renderScale: 0.7, shadows: 'off', particles: 'low', bloom: false, reflections: false, edges: false, lite: false },
+  mid: { renderScale: 0.85, shadows: 'low', particles: 'low', bloom: true, reflections: true, edges: false, lite: false },
+  high: { renderScale: 1, shadows: 'high', particles: 'high', bloom: true, reflections: true, edges: true, lite: false },
 };
 // adivina la potencia: gráficas integradas o de móvil y procesadores de pocos núcleos van a calidad baja o media
 function detectTier() {
@@ -163,9 +165,13 @@ function detectTier() {
   if (/intel|uhd|iris|hd graphics|radeon\(tm\) graphics|vega \d+ graphics|apple m1/.test(gpu) || cores <= 4 || mem <= 4) return 'mid';
   return 'high';
 }
-function applyQualityPreset(tier) { Object.assign(settings, QUALITY[tier] || QUALITY.mid); }
+function applyQualityPreset(tier) {
+  const wasLite = settings.lite;
+  Object.assign(settings, QUALITY[tier] || QUALITY.mid);
+  if (wasLite && !settings.lite && settings.menuFpsCap === 30) settings.menuFpsCap = 60;   // al salir de la mínima, los menús vuelven a 60
+}
 function capPixelRatio() {
-  const pr = Math.min(window.devicePixelRatio || 1, 1.5) * settings.renderScale * dynScale;   // escala de render (ajustes) y resolución dinámica
+  const pr = Math.min(window.devicePixelRatio || 1, settings.lite ? 1 : 1.5) * settings.renderScale * dynScale;   // escala de render (ajustes) y resolución dinámica
   if (Math.abs(game.renderer.getPixelRatio() - pr) > 0.01) { game.renderer.setPixelRatio(pr); if (game.composer && game.composer.setPixelRatio) game.composer.setPixelRatio(pr); }
 }
 capPixelRatio();
@@ -1420,7 +1426,7 @@ function buildHieloField() {
   for (const [list, mat] of [[crystals.cyan, cyan], [crystals.violet, violet]]) {
     const im = new THREE.InstancedMesh(crystalGeo, mat, list.length);
     list.forEach((c, i) => { q.setFromUnitVectors(up, c.d); mtx.compose(c.p, q, new THREE.Vector3(c.size, c.size, c.size)); im.setMatrixAt(i, mtx); });
-    mapGroup.add(im);
+    mapGroup.add(im); im.visible = !settings.lite;   // en calidad mínima no se dibujan los cristales
     crystalSets.push({ im, list });
   }
 
@@ -1775,7 +1781,7 @@ function buildArena() {
   buildHazardVisuals();
   // cielo: nebulosas, galaxia, estrellas, sol y meteoritos
   const space = buildSpace(game, SUNV);
-  game.lateUpdate((dt, t) => space.update(dt, game.camera, t), 21);
+  game.lateUpdate((dt, t) => space.update(dt, game.camera, t, settings.lite), 21);
 
   // límite del mapa: campo de fuerza hexagonal que solo brilla cerca de donde estás
   boundary = new THREE.Mesh(new THREE.SphereGeometry(map.radius, 96, 64), new THREE.ShaderMaterial({
@@ -2007,6 +2013,7 @@ function useSocket(sock, how) {
       ...how, species: me.species, color: me.color, accessory: me.accessory, skin: me.skin, trail: me.trail }));
   };
   ws.onmessage = e => { heardAt = performance.now(); onMsg(JSON.parse(e.data)); };
+  ws.onnote = text => { if (!resuming) $('joinError').textContent = text; };
   ws.onerror = msg => { if (!resuming) $('joinError').textContent = typeof msg === 'string' ? msg : 'No se pudo conectar con la sala.'; };
   ws.onclose = () => {
     if (ws !== sock) return;
@@ -4765,6 +4772,60 @@ function trailSparks(av, trail, sprint, thrust) {
   const col = trail === 'rainbow' ? ['#' + new THREE.Color().setHSL((game.time * 0.35) % 1, 1, 0.6).getHexString(), '#ffffff'] : [TRAILS[trail], '#ffffff'];
   burst(back, { count: 4, speed: 1.6, size: 0.18, life: 0.55, gravity: 0, drag: 1.5, shape: 'spark', color: col, up: 0 });
 }
+
+// ---------- red y rendimiento en partida: ping (directa / reenviada), FPS y aviso de calidad mínima ----------
+let netInfo = null, fpsNow = 0, slowSecs = 0;
+async function pollNet() {
+  if (!room || room.state !== 'playing' || room.training) { netInfo = null; return; }
+  netInfo = await connStats();
+}
+setInterval(pollNet, 2000);
+// FPS reales (cuenta fotogramas dibujados por segundo) y aviso si van muy bajos un buen rato
+{
+  let frames = 0, t0 = performance.now();
+  game.lateUpdate(() => {
+    frames++;
+    const now = performance.now(); if (now - t0 < 1000) return;
+    fpsNow = Math.round(frames * 1000 / (now - t0)); frames = 0; t0 = now;
+    const inMatch = room && room.state === 'playing' && !document.hidden;
+    if (inMatch && fpsNow < 25 && settings.quality !== 'min') slowSecs++; else slowSecs = Math.max(0, slowSecs - 1);
+    if (slowSecs >= 8 && !localGet('gc-aviso-minima') && $('perfAsk').hidden) { $('perfAsk').hidden = false; localSet('gc-aviso-minima', '1'); }
+    renderNetBadge();
+  }, 32);
+}
+function renderNetBadge() {
+  const el = $('netBadge'), show = room && room.state === 'playing' && !room.training && (settings.netBadge || settings.showFps);
+  el.hidden = !show; if (!show) return;
+  const parts = [];
+  if (settings.netBadge && netInfo) {
+    if (netInfo.kind === 'host') parts.push('<i class="q good"></i>Anfitrión');
+    else {
+      const ms = netInfo.rtt, q = ms == null ? 'mid' : ms < 80 ? 'good' : ms < 160 ? 'mid' : 'bad';
+      parts.push(`<i class="q ${q}"></i>${ms == null ? '—' : ms} ms · ${netInfo.kind === 'relay' ? 'Reenviada' : 'Directa'}`);
+    }
+  }
+  if (settings.showFps) parts.push(`${fpsNow} FPS`);
+  const html = parts.join('<span class="sep"></span>');
+  if (el.innerHTML !== html) el.innerHTML = html;
+  el.hidden = !html;
+}
+$('perfYes').addEventListener('click', () => { $('perfAsk').hidden = true; setValue('quality', 'min'); showBanner('Calidad mínima', 'Se puede cambiar en Ajustes > Gráficos'); });
+$('perfNo').addEventListener('click', () => { $('perfAsk').hidden = true; });
+// prueba de conexión (Ajustes > Red)
+let netTestHTML = '';
+async function runNetTest(btn) {
+  btn.disabled = true; btn.textContent = 'Probando… (unos segundos)';
+  const r = await testConnection();
+  let verdict, cls, tip;
+  if (!r.signal) { verdict = 'Bloqueada'; cls = 'bad'; tip = 'No se llega al servidor que une las salas (PeerJS). Puede que la red del centro lo bloquee: prueba con otra red o con los datos del móvil.'; }
+  else if (r.srflx) { verdict = 'Conexión directa'; cls = 'good'; tip = 'Tu red deja jugar directamente con los demás: es lo más rápido.'; }
+  else if (r.relay) { verdict = 'Solo reenviada'; cls = 'mid'; tip = 'Tu red no deja conectar directo, pero sí por el servidor de reenvío. Se puede jugar, con un poco más de retraso.'; }
+  else { verdict = 'Bloqueada'; cls = 'bad'; tip = 'Tu red no deja salir ninguna conexión del juego. Prueba con otra red, o que cree la sala alguien con conexión directa.'; }
+  const row = (ok, txt) => `<li class="${ok ? 'ok' : 'no'}">${ok ? '✓' : '✕'} ${txt}</li>`;
+  netTestHTML = `<b class="netVerdict ${cls}">${verdict}</b><p>${tip}</p><ul>`
+    + row(r.signal, 'Servidor de salas (PeerJS)') + row(r.srflx, 'Conexión directa (UDP)') + row(r.relay, `Servidor de reenvío${r.relayTcp ? ' (también por TCP)' : ''}`) + '</ul>';
+  if (setSection === 'red') renderSettings();
+}
 // ---------- pase gratuito: el camino de niveles con lo que se gana en cada uno ----------
 const PASS_LEVELS = Math.max(...Object.values(UNLOCKS.species), ...Object.values(UNLOCKS.accessory), ...Object.values(UNLOCKS.skin), ...Object.values(UNLOCKS.trail), ...COLORS.map((c, i) => colorLevel(i)));
 // rareza de cada recompensa (solo cambia el color de su casilla)
@@ -5227,12 +5288,13 @@ const SETTINGS_UI = {
       { t: 'action', label: 'Pantalla completa', act: 'fullscreen', note: 'Ventana sin bordes a pantalla completa. Esc para salir.' },
       { k: 'fpsCap', t: 'chips', label: 'Límite de FPS en partida', opts: [[0, 'Sin límite'], [30, '30'], [60, '60'], [120, '120'], [144, '144']] },
       { k: 'menuFpsCap', t: 'chips', label: 'Límite de FPS en menús', opts: [[30, '30'], [60, '60'], [0, 'Sin límite']] },
+      { k: 'showFps', t: 'toggle', label: 'Contador de FPS', note: 'Muestra en partida los fotogramas por segundo, arriba en el centro.' },
       { k: 'renderScale', t: 'range', label: 'Escala de render', min: 50, max: 100, step: 5, scale: 100, fmt: pct, note: 'Por debajo del 100 % el juego se dibuja a menos resolución y va más fluido.' },
       { t: 'note', text: 'En el navegador no hay V-Sync desactivable, NVIDIA Reflex, AMD Anti-Lag ni DLSS/FSR/XeSS: los controla el propio navegador.' },
     ]],
     ['Calidad', [
-      { k: 'quality', t: 'chips', label: 'Calidad gráfica', opts: [['auto', 'Automática'], ['low', 'Baja'], ['mid', 'Media'], ['high', 'Alta']],
-        note: 'Automática elige según tu ordenador. Baja va bien en portátiles con gráfica integrada. Las opciones de abajo se pueden retocar después.' },
+      { k: 'quality', t: 'chips', label: 'Calidad gráfica', opts: [['auto', 'Automática'], ['min', 'Mínima'], ['low', 'Baja'], ['mid', 'Media'], ['high', 'Alta']],
+        note: 'Automática elige según tu ordenador. Baja va bien en portátiles con gráfica integrada; Mínima, en los muy flojos (quita cristales y meteoritos y baja la resolución). Las opciones de abajo se pueden retocar después.' },
       { k: 'dynRes', t: 'toggle', label: 'Resolución dinámica', note: 'Si los FPS bajan en partida, el juego baja un poco la resolución solo y la vuelve a subir cuando puede.' },
       { k: 'shadows', t: 'chips', label: 'Sombras', opts: [['high', 'Altas'], ['low', 'Bajas'], ['off', 'Sin sombras']] },
       { k: 'particles', t: 'chips', label: 'Partículas', opts: [['high', 'Altas'], ['low', 'Bajas']] },
@@ -5266,6 +5328,13 @@ const SETTINGS_UI = {
       { k: 'hudScale', t: 'range', label: 'Tamaño del HUD', min: 75, max: 125, step: 5, scale: 100, fmt: pct },
       { k: 'colorblind', t: 'chips', label: 'Modo daltónico', opts: [['off', 'No'], ['deuter', 'Deuteranopía'], ['protan', 'Protanopía'], ['tritan', 'Tritanopía']],
         note: 'Cambia el color de los rivales (marcadores, mapa, mira y avisos de daño).' },
+    ]],
+  ] },
+  red: { name: 'Red', groups: [
+    ['Conexión', [
+      { t: 'netTest' },
+      { k: 'netBadge', t: 'toggle', label: 'Ping en partida', note: 'Arriba en el centro: los milisegundos que tarda la partida en ir y volver y si tu conexión va directa o por el servidor de reenvío.' },
+      { t: 'note', text: 'Si al unirte la conexión directa no pasa (redes de colegio o de empresa), el juego lo vuelve a intentar solo por el servidor de reenvío.' },
     ]],
   ] },
   audio: { name: 'Audio', groups: [
@@ -5317,6 +5386,8 @@ function itemHTML(it) {
     case 'action': return `<div class="setRow"><button type="button" class="setBtn" data-act="${it.act}">${it.label}</button>${note}</div>`;
     case 'armory': return armoryHTML();
     case 'note': return `<p class="setNote">${it.text}</p>`;
+    case 'netTest': return `<div class="setRow netTest"><span>Prueba de conexión</span><small>Comprueba si la red en la que estás deja jugar en línea.</small>`
+      + `<button type="button" class="setBtn" data-act="netTest">${netTestHTML ? 'Volver a probar' : 'Probar mi conexión'}</button><div class="netOut" aria-live="polite">${netTestHTML}</div></div>`;
     case 'crossPreview': return `<div class="crossRow"><div class="crossPrev" aria-hidden="true"><div id="crossPrev" class="xh ${settings.crosshair}" style="--spread:0"><span class="ring"></span><span class="dot"></span><i></i><i></i><i></i><i></i></div></div>
       <small class="setNote">Así se verá la mira en partida.</small></div>`;
     case 'binds': return `<div class="bindList">${ACTIONS.map(([k, name]) => `<div class="bindRow"><span>${name}</span>${[0, 1].map(i => {
@@ -5372,6 +5443,7 @@ $('setBody').addEventListener('click', e => {
   if (!act) return;
   if (act.dataset.act === 'fullscreen') {
     if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {});
+  } else if (act.dataset.act === 'netTest') { runNetTest(act);
   } else if (act.dataset.act === 'resetBinds') {
     settings.binds = Object.fromEntries(ACTIONS.map(([k, , d]) => [k, [...d]])); saveSettings(); renderSettings(); applyHud();
   }
@@ -5409,6 +5481,7 @@ function applyGraphics() {
   }
   if (look && look.bloom) look.bloom.enabled = settings.bloom;
   if (look && look.lookPass) look.lookPass.uniforms.edgeStrength.value = settings.edges ? 0.2 : 0;
+  for (const { im } of crystalSets) im.visible = !settings.lite;
   const env = settings.reflections ? spaceEnv : null;
   if (spaceEnv && game.scene.environment !== env) { game.scene.environment = env; remakeMaterials(); }
 }

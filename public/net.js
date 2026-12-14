@@ -7,9 +7,11 @@
 import { ICE_SERVERS } from './config.js';
 const PREFIX = 'gravedadcero-v1-';
 const PEER_OPTS = { debug: 0, config: { iceServers: ICE_SERVERS } };
+// solo por el servidor de reenvío (TURN): para redes que bloquean la conexión directa
+const RELAY_OPTS = { debug: 0, config: { iceServers: ICE_SERVERS, iceTransportPolicy: 'relay' } };
 const roomPeerId = code => `${PREFIX}sala-${code}`;
 const publicPeerId = mode => `${PREFIX}pub-${mode}`;
-let hostPeer = null, joinPeer = null, hostMod = null, peerId = null;   // peerId: la sala en la que estás (para el relevo)
+let hostPeer = null, joinPeer = null, hostMod = null, peerId = null, joinConn = null, joinRelay = false;   // peerId: la sala en la que estás (para el relevo)
 
 class Sock {
   constructor() { this.readyState = 0; this.onopen = this.onmessage = this.onclose = this.onerror = null; this._send = this._close = null; }
@@ -35,10 +37,11 @@ function hostSideConn(sendFn, closeFn) {
   return ws;
 }
 
-function newPeer(id) {
+function newPeer(id, relay = false) {
   return new Promise((ok, ko) => {
     if (!window.Peer) { ko({ type: 'no-peerjs' }); return; }
-    const p = id ? new window.Peer(id, PEER_OPTS) : new window.Peer(PEER_OPTS);
+    const o = relay ? RELAY_OPTS : PEER_OPTS;
+    const p = id ? new window.Peer(id, o) : new window.Peer(o);
     const fail = e => { p.off('open', done); try { p.destroy(); } catch { /* ya cerrado */ } ko(e); };
     const done = () => { p.off('error', fail); ok(p); };
     p.once('open', done); p.once('error', fail);
@@ -71,8 +74,10 @@ function playLocally(sock) {
   sock._open(s => queueMicrotask(() => ws.emit('message', s)), () => { if (ws.readyState === 1) { ws.readyState = 3; ws.emit('close'); } });
 }
 // unirse a la sala de otro
-async function joinHost(id, sock, wait = 15000) {
-  joinPeer = joinPeer && !joinPeer.destroyed ? joinPeer : await newPeer();
+async function joinHost(id, sock, wait = 15000, relay = false) {
+  if (joinPeer && joinRelay !== relay) { try { joinPeer.destroy(); } catch { /* nada */ } joinPeer = null; }
+  joinPeer = joinPeer && !joinPeer.destroyed ? joinPeer : await newPeer(null, relay);
+  joinRelay = relay;
   await new Promise((ok, ko) => {
     const conn = joinPeer.connect(id, { reliable: true, serialization: 'raw' });
     const end = e => { clearTimeout(t); joinPeer.off('error', onErr); if (e) ko(e); };
@@ -80,7 +85,7 @@ async function joinHost(id, sock, wait = 15000) {
     const onErr = e => { if (e.type === 'peer-unavailable') end(e); };
     joinPeer.on('error', onErr);
     conn.on('open', () => {
-      end(null);
+      end(null); joinConn = conn;
       conn.on('data', d => sock._msg(d));
       conn.on('close', () => sock._ended());
       conn.on('error', () => {});
@@ -103,6 +108,16 @@ function errorText(e, kind) {
   }
 }
 
+// primero se intenta la conexión directa; si la red no la deja (colegio, empresa...), se repite solo por el reenvío
+async function joinOrRelay(id, sock) {
+  try { await joinHost(id, sock, 9000); }
+  catch (e) {
+    if (e.type !== 'timeout' || sock.readyState !== 0) throw e;
+    if (sock.onnote) sock.onnote('Tu red no deja conectar directo: probando por el servidor de reenvío…');
+    await joinHost(id, sock, 16000, true);
+  }
+}
+
 // kind: { public: modo } | { create: true, code } | { room: código }
 export function openSocket(kind) {
   const sock = new Sock();
@@ -112,7 +127,7 @@ export function openSocket(kind) {
         hostMod = hostMod || await import('./host.js'); hostMod.startHostLoop(); playLocally(sock);
       } else if (kind.public) {
         const id = peerId = publicPeerId(kind.public);
-        try { await joinHost(id, sock); }
+        try { await joinOrRelay(id, sock); }
         catch (e) {
           if (e.type !== 'peer-unavailable') throw e;
           // nadie ha abierto todavía la sala pública de este modo: la abre este navegador
@@ -122,7 +137,7 @@ export function openSocket(kind) {
       } else if (kind.create) {
         await becomeHost(peerId = roomPeerId(kind.code)); playLocally(sock);
       } else {
-        await joinHost(peerId = roomPeerId(kind.room), sock);
+        await joinOrRelay(peerId = roomPeerId(kind.room), sock);
       }
     } catch (e) { closeNet(); sock._fail(errorText(e, kind)); }
   })();
@@ -160,6 +175,53 @@ export function resumeSocket(id, backup, hostAfter, deadline = 60000) {
 // salir: se cierra todo (si eras el anfitrión, la sala se acaba para los demás)
 export function closeNet() {
   for (const p of [hostPeer, joinPeer]) if (p && !p.destroyed) try { p.destroy(); } catch { /* ya cerrado */ }
-  hostPeer = joinPeer = null;
+  hostPeer = joinPeer = null; joinConn = null; joinRelay = false;
   if (hostMod) hostMod.stopHostLoop();
+}
+
+// ---------- estado de la conexión en partida: ping y si va directa o por el reenvío ----------
+// { kind: 'host' } si eres el anfitrión; si no, { kind: 'direct' | 'relay', rtt } leyendo las estadísticas de WebRTC
+export async function connStats() {
+  if (hostPeer && (!joinConn || !joinConn.open)) return { kind: 'host' };
+  const pc = joinConn && joinConn.peerConnection;
+  if (!pc || !joinConn.open) return null;
+  try {
+    const st = await pc.getStats(); let pair = null;
+    st.forEach(r => { if (r.type === 'transport' && r.selectedCandidatePairId) pair = st.get(r.selectedCandidatePairId); });
+    if (!pair) st.forEach(r => { if (r.type === 'candidate-pair' && r.nominated && r.state === 'succeeded' && !pair) pair = r; });
+    if (!pair) return null;
+    const local = st.get(pair.localCandidateId), remote = st.get(pair.remoteCandidateId);
+    const relay = (local && local.candidateType === 'relay') || (remote && remote.candidateType === 'relay');
+    return { kind: relay ? 'relay' : 'direct', rtt: pair.currentRoundTripTime != null ? Math.round(pair.currentRoundTripTime * 1000) : null };
+  } catch { return null; }
+}
+
+// ---------- prueba de conexión (Ajustes > Red) ----------
+// 1) ¿llega al servidor que empareja las salas (PeerJS)?  2) ¿qué caminos ofrece esta red?
+// host = red local, srflx = salida a internet por UDP (conexión directa posible), relay = servidor de reenvío
+export async function testConnection() {
+  const out = { signal: false, host: false, srflx: false, relay: false, relayTcp: false };
+  const sig = (async () => {
+    try { const p = await Promise.race([newPeer(), nap(8000).then(() => { throw new Error('t'); })]); out.signal = true; try { p.destroy(); } catch { /* nada */ } }
+    catch { out.signal = false; }
+  })();
+  const ice = (async () => {
+    if (!window.RTCPeerConnection) return;
+    const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+    pc.createDataChannel('prueba');
+    await new Promise(async done => {
+      const t = setTimeout(done, 7000);
+      pc.onicecandidate = e => {
+        if (!e.candidate) { clearTimeout(t); done(); return; }
+        const c = e.candidate.candidate || '', type = (c.match(/ typ (\w+)/) || [])[1];
+        if (type === 'host') out.host = true;
+        if (type === 'srflx' || type === 'prflx') out.srflx = true;
+        if (type === 'relay') { out.relay = true; if (/ tcp /i.test(c) || /tcp|tls/i.test(e.candidate.relayProtocol || '')) out.relayTcp = true; }
+      };
+      try { await pc.setLocalDescription(await pc.createOffer()); } catch { clearTimeout(t); done(); }
+    });
+    try { pc.close(); } catch { /* nada */ }
+  })();
+  await Promise.all([sig, ice]);
+  return out;
 }

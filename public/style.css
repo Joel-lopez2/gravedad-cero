@@ -1136,3 +1136,21 @@ body.watching #death, body.watching #grabHint, body.watching #lockHint, body.wat
 #matchPanel, #shelf, #profilePanel { scrollbar-gutter: stable; }
 /* el pase se desplaza en horizontal: su barra, un poco más gruesa para poder arrastrarla */
 #passTrack::-webkit-scrollbar { height: 12px; }
+
+/* ---------- ping, FPS y aviso de rendimiento ---------- */
+#netBadge { display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 3px; font: 500 11.5px var(--hudtext, var(--body)); color: var(--muted); font-variant-numeric: tabular-nums; }
+#netBadge[hidden] { display: none; }
+#netBadge .q { width: 7px; height: 7px; border-radius: 50%; display: inline-block; margin-right: 4px; vertical-align: 1px; }
+#netBadge .q.good { background: #6fe08a; box-shadow: 0 0 6px #6fe08a; } #netBadge .q.mid { background: #ffd166; } #netBadge .q.bad { background: #ff5c7a; }
+#netBadge .sep { width: 1px; height: 10px; background: rgba(195, 208, 238, .35); }
+#perfAsk { position: fixed; left: 50%; top: 96px; transform: translateX(-50%); z-index: 45; display: grid; gap: 6px; padding: 14px 18px; max-width: 360px; text-align: center; }
+#perfAsk[hidden] { display: none; }
+#perfAsk b { font: 400 18px var(--display); } #perfAsk small { color: var(--muted); }
+#perfAsk div { display: flex; gap: 8px; justify-content: center; margin-top: 4px; }
+.netTest .netOut:empty { display: none; }
+.netTest .netOut { margin-top: 10px; padding: 10px 12px; background: rgba(4, 8, 20, .5); border: 1px solid rgba(159, 179, 214, .18); }
+.netTest .netOut p { margin: 4px 0 8px; font-size: 14px; color: var(--muted); }
+.netTest .netOut ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; font-size: 14px; }
+.netTest .netOut li.ok { color: #8ff0a8; } .netTest .netOut li.no { color: #ff8fa3; }
+.netVerdict { font: 400 19px var(--display); } .netVerdict.good { color: #6fe08a; } .netVerdict.mid { color: #ffd166; } .netVerdict.bad { color: #ff5c7a; }
+.setRow.netTest { display: grid; grid-template-columns: 1fr; gap: 6px; } .setRow.netTest .setBtn { justify-self: start; }

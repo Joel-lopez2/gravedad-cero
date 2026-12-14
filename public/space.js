@@ -122,10 +122,11 @@ export function buildSpace(game, sunDir) {
 
   return {
     group,
-    update(dt, cam, t) {
+    update(dt, cam, t, lite = false) {
       group.position.copy(cam.position);   // el cielo siempre "infinitamente lejos"
       starMat.uniforms.uT.value = t;
       nextMeteor -= dt;
+      if (nextMeteor <= 0 && lite) nextMeteor = 3;   // calidad mínima: sin meteoritos
       if (nextMeteor <= 0) { spawnMeteor(cam); nextMeteor = 2.5 + Math.random() * 4; }
       for (let i = meteors.length - 1; i >= 0; i--) {
         const m = meteors[i]; m.t += dt;
