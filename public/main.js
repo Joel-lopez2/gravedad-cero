@@ -2076,7 +2076,6 @@ function onMsg(m) {
     case 'abil': {
       const av = m.id === me.id ? me.avatar : others.get(m.id)?.av, o = others.get(m.id);
       if (m.k === 'hook') { if (av && m.id !== me.id) { av.hookP = new THREE.Vector3(...m.p); av.hookUntil = performance.now() + m.ms; S.play('push', ...spatial(av.root.position, 80)); } break; }
-      if (m.k === 'dash') { if (m.id !== me.id) { const from = new THREE.Vector3(...m.from); dashFx(from, o?.info?.color); S.play('spawn', ...spatial(from, 90)); } break; }
       if (av) av.shieldUntil = performance.now() + m.ms; if (m.id === me.id) showBanner('Escudo activado', 'Absorbe daño unos segundos'); break;
     }
     case 'mine': onMine(m); break;
@@ -3062,7 +3061,6 @@ function fireCharge() {
     sendMsg({ t: 'ability' }); S.play('spawn'); return;
   }
   if (me.loadout.ability === 'hook') { useHook(now); return; }
-  if (me.loadout.ability === 'dash') { useDash(now); return; }
   if (me.loadout.ability === 'mine') {
     me.specialReadyAt = now + ABILITIES.mine.cooldown * 1000;
     sendMsg({ t: 'ability' }); S.play('grab', 0.8); return;
@@ -3087,25 +3085,6 @@ function useHook(now) {
   if (me.avatar) { me.avatar.hookP = p; me.avatar.hookUntil = now + 2500; }
   sendMsg({ t: 'ability', p: p.toArray().map(r2) });
   S.play('push', 0.9);
-}
-// salto corto: 12 m hacia donde miras, parando antes de una roca
-function useDash(now) {
-  const A = ABILITIES.dash, dir = new THREE.Vector3(0, 0, -1).applyQuaternion(game.camera.quaternion);
-  const end = me.pos.clone().addScaledVector(dir, A.dist), rock = segAsteroids(ROCKS, me.pos.toArray(), end.toArray());
-  let d = rock ? Math.max(0, rock.t * A.dist - PLAYER_R - 0.6) : A.dist;
-  const to = me.pos.clone().addScaledVector(dir, d);
-  if (to.length() > map.radius - 1) { d = Math.max(0, d - (to.length() - map.radius + 1)); to.copy(me.pos).addScaledVector(dir, d); }
-  if (d < 2) { showBanner('Salto corto', 'Hay una roca justo delante'); S.play('bump', 0.4); return; }
-  me.specialReadyAt = now + A.cooldown * 1000;
-  if (me.grab) releaseGrab();
-  sendMsg({ t: 'ability' });   // primero el aviso: así el anfitrión deja pasar el salto
-  dashFx(me.pos.clone(), me.color);
-  me.pos.copy(to); lastGoodPos.copy(to); me.vel.multiplyScalar(0.3);
-  dashFx(to.clone(), me.color);
-  S.play('spawn', 0.8);
-}
-function dashFx(at, color) {
-  burst(at, { count: 26, speed: 9, size: 0.3, life: 0.45, gravity: 0, drag: 3, shape: 'spark', color: ['#ffffff', color || '#6ff3ff'], up: 0 });
 }
 // el cable del gancho: una línea del piloto a la roca, hija del propio avatar
 const _cableEnd = new THREE.Vector3();
@@ -4232,7 +4211,6 @@ const GEAR_ICONS = {
   charge: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 6.5V3m-3 1h6" stroke="currentColor" stroke-width="2" fill="none"/><circle cx="12" cy="13" r="2.5" fill="currentColor"/></svg>',
   shield: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.4 9.3 8 11 4.6-1.7 8-6 8-11V5l-8-3Z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 6v12" stroke="currentColor" stroke-width="2"/></svg>',
   hook: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3v9a5 5 0 0 1-10 0V9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="m2.5 10.5 2.5-3 2.5 3" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M15 3c2 0 4 1 6 3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="2 2"/></svg>',
-  dash: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3 5 13h6l-1 8 8-10h-6l1-8Z" fill="currentColor"/><path d="M2 8h4M1 12h3M2 16h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
   mine: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="5.5" fill="currentColor"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4M5 5l2.8 2.8M16.2 16.2 19 19M19 5l-2.8 2.8M7.8 16.2 5 19" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
 };
 const bars = (n, max = 5) => '▮'.repeat(n) + '▯'.repeat(max - n);
@@ -4272,24 +4250,6 @@ function hookObject() {
   g.add(photoGlow('#2a8fd6', 1.5), tool);
   return g;
 }
-// portal con un rayo que lo atraviesa
-function dashObject() {
-  const g = new THREE.Group(), gate = new THREE.Group();
-  const glow = (c, k) => new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(k), toneMapped: false });
-  gate.add(new THREE.Mesh(new THREE.TorusGeometry(0.56, 0.045, 12, 56), glow('#a66bff', 1.5)));
-  gate.add(new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.018, 8, 48), glow('#6ff3ff', 1.4)));
-  gate.add(new THREE.Mesh(new THREE.CircleGeometry(0.54, 40), new THREE.MeshBasicMaterial({ color: '#4a2bb0', transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false })));
-  gate.rotation.y = -0.75; g.add(gate);
-  const sh = new THREE.Shape([[0.1, 0.5], [-0.26, -0.06], [-0.03, -0.06], [-0.1, -0.5], [0.27, 0.1], [0.04, 0.1]].map(([x, y]) => new THREE.Vector2(x, y)));
-  const bolt = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: 0.1, bevelEnabled: true, bevelSize: 0.02, bevelThickness: 0.02, bevelSegments: 2 }), new THREE.MeshStandardMaterial({ color: '#eafcff', emissive: '#5fe6ff', emissiveIntensity: 0.9, roughness: 0.35 }));
-  bolt.position.set(0.1, 0, 0.16); bolt.rotation.set(0, -0.5, -0.25); g.add(bolt);
-  for (const [y, l] of [[0.24, 0.36], [0, 0.5], [-0.24, 0.32]]) {   // estelas de velocidad
-    const m = new THREE.Mesh(new THREE.CapsuleGeometry(0.02, l, 4, 8), glow('#6ff3ff', 1.3)); m.rotation.z = Math.PI / 2; m.position.set(-0.36 - l / 4, y, 0.2); g.add(m);
-  }
-  g.add(photoGlow('#6a3be0', 1.5));
-  g.rotation.y = -0.5;   // de frente: la foto gira todos los objetos 0,5
-  const o = new THREE.Group(); o.add(g); return o;
-}
 // la mina, con más detalle que en la partida (allí se ve pequeña): cuerpo de metal, costuras de luz y púas
 function mineObject() {
   const g = new THREE.Group(), metal = new THREE.MeshStandardMaterial({ color: '#56617a', metalness: 0.55, roughness: 0.38, flatShading: true }), steel = new THREE.MeshStandardMaterial({ color: '#cfd8e6', metalness: 0.6, roughness: 0.3 });
@@ -4317,7 +4277,6 @@ function gearObject(id) {
   if (id === 'sniper' || id === 'shotgun') { const t = gunTemplate(id, me.color); if (t) return t.clone(true); const o = buildBlaster(me.color).object; o.scale.set(...(id === 'sniper' ? [0.85, 0.85, 1.8] : [1.35, 1.35, 0.85])); return o; }
   if (id === 'charge') return makeGrenade();
   if (id === 'hook') return hookObject();
-  if (id === 'dash') return dashObject();
   if (id === 'mine') return mineObject();
   if (id === 'shield') { const g = new THREE.Group(); g.add(new THREE.Mesh(new THREE.SphereGeometry(0.5, 32, 20), shieldMat()));
     const core = new THREE.Mesh(new THREE.IcosahedronGeometry(0.16, 1), new THREE.MeshStandardMaterial({ color: '#d7dbe2', metalness: 0.8, roughness: 0.3, emissive: '#2bd8ff', emissiveIntensity: 0.6 })); g.add(core); return g; }

@@ -131,7 +131,7 @@ function addBot(room) {
     skin: Math.random() < 0.25 ? ['gold', 'neon', 'ice', 'lava'][Math.floor(Math.random() * 4)] : 'none',
     trail: Math.random() < 0.2 ? ['comet', 'fire'][Math.floor(Math.random() * 2)] : 'none',
     ai: { target: null, wander: null, strafe: Math.random() < 0.5 ? 1 : -1, think: 0, burst: 0, skill: 0.75 + Math.random() * 0.25 },
-    loadout: { weapon: rareWeapon(room), ability: (r => (r < 0.45 ? 'charge' : r < 0.7 ? 'shield' : r < 0.88 ? 'mine' : 'dash'))(Math.random()) },
+    loadout: { weapon: rareWeapon(room), ability: (r => (r < 0.45 ? 'charge' : r < 0.75 ? 'shield' : 'mine'))(Math.random()) },
   });
   if (isTeamMode(room)) bot.team = smallerTeam(room);
   room.players.set(bot.id, bot);
@@ -860,7 +860,7 @@ function useShield(room, p) {
   bcast(room, { t: 'abil', id: p.id, k: 'shield', ms: A.dur * 1000 });
 }
 
-// habilidades nuevas: gancho (el cable lo ven todos), salto corto (el anfitrión deja pasar el salto) y minas
+// habilidades nuevas: gancho (el cable lo ven todos) y minas
 function useAbility(room, p, m) {
   const t = now(), k = p.loadout.ability, A = ABILITIES[k];
   if (!p.alive || !A || t < p.specialAt) return;
@@ -870,9 +870,6 @@ function useAbility(room, p, m) {
     if (!q || dist(q, p.p) > A.range + 6) return;
     p.specialAt = t + A.cooldown * 1000;
     bcast(room, { t: 'abil', id: p.id, k: 'hook', p: q.map(r2), ms: 1600 });
-  } else if (k === 'dash') {
-    p.specialAt = t + A.cooldown * 1000; p.dashAt = t;
-    bcast(room, { t: 'abil', id: p.id, k: 'dash', from: p.p.map(r2) });
   } else if (k === 'mine') placeMine(room, p);
 }
 function placeMine(room, p) {
@@ -896,15 +893,6 @@ function stepMines(room) {
     const hit = [...room.players.values()].find(o => o.alive && o.id !== x.owner && enemiesOf(room, owner, o) && dist(o.p, x.p) < A.trigger + ((o.sc || 1) - 1));
     if (hit) { room.mines = room.mines.filter(m => m !== x); explode(room, { id: x.id, owner: x.owner }, x.p, A, 'mina'); }
   }
-}
-// bot con salto corto: esquiva de lado (si no hay roca en medio)
-function botDash(room, b, target) {
-  const away = norm(sub(b.p, target.p)), side = norm(crossV(away, [Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5]));
-  const to = add(b.p, scale(side, 10));
-  if (segAsteroids(room.map.asteroids, b.p, to) || len(to) > room.map.radius - 4) return;
-  b.specialAt = now() + ABILITIES.dash.cooldown * 1000;
-  bcast(room, { t: 'abil', id: b.id, k: 'dash', from: b.p.map(r2) });
-  b.p = to;
 }
 
 function stepShots(room, dt) {
@@ -1111,7 +1099,6 @@ function stepBot(room, b, dt) {
     if (d < 26 && t >= b.specialAt && Math.random() < dt * 0.35) {
       if (b.loadout.ability === 'shield') useShield(room, b);
       else if (b.loadout.ability === 'mine') { if (d < 20) placeMine(room, b); }
-      else if (b.loadout.ability === 'dash') botDash(room, b, target);
       else if (fire(room, b, 'c', muzzle, norm(sub(target.p, b.p)))) b.v = sub(b.v, scale(dir, CHARGE.recoil));
     }
   }
@@ -1293,8 +1280,7 @@ export function hostConnection(ws, opts = {}) {
           // Los portales sí teletransportan: se permite si salía de la boca de un portal.
           const t = now(), dt = Math.min(1, (t - (me.lastS || t)) / 1000) || 0.05, d = dist(m.p, me.p);
           const viaPortal = (room.map.portals || []).some(P => [P.a, P.b].some(e => dist(me.p, e.p) < P.r + 3 && dist(m.p, (e === P.a ? P.b : P.a).p) < P.r + 6));
-          const dashing = t - (me.dashAt || 0) < 800;   // salto corto: deja pasar el salto
-          if (d > MAX_MOVE_SPEED * dt + 4 + (dashing ? ABILITIES.dash.dist + 4 : 0) && !viaPortal && me.alive && t - (me.spawnedAt || 0) > 500) {
+          if (d > MAX_MOVE_SPEED * dt + 4 && !viaPortal && me.alive && t - (me.spawnedAt || 0) > 500) {
             me.cheatHits = (me.cheatHits || 0) + 1;
             send(ws, { t: 'pos', p: me.p.map(r2) });
           } else me.p = m.p;

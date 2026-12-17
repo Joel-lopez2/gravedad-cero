@@ -34,7 +34,6 @@ export const ABILITIES = {
   charge: { id: 'charge', name: 'Carga explosiva', cooldown: 12, desc: 'Se pega a lo que toca y explota al segundo.' },
   shield: { id: 'shield', name: 'Escudo', cooldown: 16, amount: 90, dur: 5, desc: 'Burbuja que absorbe 90 de daño durante 5 segundos.' },
   hook: { id: 'hook', name: 'Gancho', cooldown: 8, range: 40, speed: 40, desc: 'Lanza un cable a una roca que tengas a menos de 40 m y te lleva volando hasta ella.' },
-  dash: { id: 'dash', name: 'Salto corto', cooldown: 10, dist: 12, desc: 'Te teletransporta 12 m hacia donde miras. No atraviesa las rocas.' },
   mine: { id: 'mine', name: 'Mina', cooldown: 14, max: 2, life: 30, arm: 0.8, trigger: 4.5, radius: 7, damage: 95, push: 22, desc: 'Deja una mina flotante que explota cuando pasa un rival cerca. Hasta 2 a la vez.' },
 };
 export const validLoadout = l => ({ weapon: WEAPONS[l && l.weapon] ? l.weapon : 'blaster', ability: ABILITIES[l && l.ability] ? l.ability : 'charge' });
@@ -47,7 +46,7 @@ export function levelFromXp(xp) { let n = 1; while (xp >= xpForLevel(n + 1)) n++
 export const UNLOCKS = {
   species: { astro: 1, piloto: 1, gris: 1, droide: 1, ciclope: 2, pulpo: 3, insecto: 4, reptil: 5, gelatina: 6, dron: 7, mecha: 9 },
   accessory: { none: 1, cape: 2, hat: 4, crown: 8, goggles: 13 },
-  ability: { charge: 1, shield: 1, hook: 3, dash: 5, mine: 7 },
+  ability: { charge: 1, shield: 1, hook: 3, mine: 7 },
   // pase del nivel 10 al 20: aspectos de arma (cambian el color del arma y de sus disparos) y estelas del turbo
   skin: { none: 1, gold: 11, neon: 12, ice: 14, lava: 16, galaxy: 20 },
   trail: { none: 1, comet: 10, fire: 15, rainbow: 18 },

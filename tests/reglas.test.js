@@ -32,7 +32,7 @@ test('equipamiento: no se puede llevar una habilidad por encima de tu nivel', ()
   assert.equal(fitLoadout({ weapon: 'sniper', ability: 'mine' }, 1).ability, 'charge');
   assert.equal(fitLoadout({ weapon: 'sniper', ability: 'mine' }, 7).ability, 'mine');
   assert.equal(fitLoadout({ weapon: 'sniper', ability: 'hook' }, 3).ability, 'hook');
-  assert.equal(fitLoadout({ weapon: 'sniper', ability: 'dash' }, 4).ability, 'charge');
+  assert.equal(validLoadout({ weapon: 'sniper', ability: 'dash' }).ability, 'charge', 'el salto corto se quitó: quien lo llevaba pasa a la carga');
 });
 
 test('modos: cada modo tiene su objetivo y la Carrera de armas usa armas que existen', () => {
