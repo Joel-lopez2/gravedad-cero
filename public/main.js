@@ -4237,12 +4237,88 @@ const GEAR_ICONS = {
 };
 const bars = (n, max = 5) => '▮'.repeat(n) + '▯'.repeat(max - n);
 const GEAR_STATS = { blaster: [3, 5, 3], sniper: [5, 1, 5], shotgun: [5, 2, 1], singularity: [5, 1, 3], medusa: [3, 2, 4], prism: [4, 3, 4], eel: [4, 5, 1] };   // daño, cadencia, alcance
+// ---------- modelos de las habilidades para su foto ----------
+// halo suave detrás del objeto, como el que ya tiene la carga
+function photoGlow(color, size) {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 128;
+  const x = cv.getContext('2d'), gr = x.createRadialGradient(64, 64, 0, 64, 64, 64);
+  gr.addColorStop(0, color); gr.addColorStop(0.45, color + '99'); gr.addColorStop(1, color + '00');
+  x.fillStyle = gr; x.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0.8 })); s.scale.setScalar(size);
+  return s;
+}
+// garfio de tres garras, con las puntas hacia arriba y el cable saliendo por la anilla
+function hookObject() {
+  const g = new THREE.Group(), tool = new THREE.Group();
+  const steel = new THREE.MeshStandardMaterial({ color: '#dbe3ee', metalness: 0.55, roughness: 0.3 }), dark = new THREE.MeshStandardMaterial({ color: '#4a5874', metalness: 0.5, roughness: 0.4 });
+  const light = new THREE.MeshStandardMaterial({ color: '#0b3a46', emissive: '#2bd8ff', emissiveIntensity: 1.5 });
+  const add = (geo, mat, y = 0) => { const m = new THREE.Mesh(geo, mat); m.position.y = y; tool.add(m); return m; };
+  add(new THREE.CylinderGeometry(0.065, 0.085, 0.8, 12), steel, 0.05);
+  add(new THREE.CylinderGeometry(0.115, 0.115, 0.2, 14), dark, 0.2);
+  add(new THREE.CylinderGeometry(0.125, 0.125, 0.045, 16), light, 0.2);
+  add(new THREE.SphereGeometry(0.13, 18, 12), dark, -0.36);
+  add(new THREE.TorusGeometry(0.1, 0.032, 8, 24), steel, 0.54);
+  for (let i = 0; i < 3; i++) {
+    const arm = new THREE.Group(); arm.rotation.y = [0, Math.PI, -Math.PI / 2][i];   // dos a los lados y una hacia la cámara
+    const curve = new THREE.CatmullRomCurve3([[0.04, -0.36], [0.24, -0.4], [0.42, -0.24], [0.46, -0.02]].map(([x, y]) => new THREE.Vector3(x, y, 0)));
+    arm.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 20, 0.055, 10), steel));
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.26, 4), light); tip.position.set(0.455, 0.09, 0); tip.rotation.z = 0.08; arm.add(tip);
+    tool.add(arm);
+  }
+  const rope = new THREE.CatmullRomCurve3([[0, 0.63, 0], [0.03, 0.76, 0], [0.16, 0.8, 0], [0.22, 0.68, 0], [0.34, 0.64, 0], [0.42, 0.8, 0]].map(p => new THREE.Vector3(...p)));
+  add(new THREE.TubeGeometry(rope, 60, 0.026, 8), light);
+  tool.position.y = -0.1; tool.rotation.set(0.12, -0.5, -0.3, 'ZYX');   // -0,5: la foto gira todos los objetos 0,5
+  g.add(photoGlow('#2a8fd6', 1.5), tool);
+  return g;
+}
+// portal con un rayo que lo atraviesa
+function dashObject() {
+  const g = new THREE.Group(), gate = new THREE.Group();
+  const glow = (c, k) => new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(k), toneMapped: false });
+  gate.add(new THREE.Mesh(new THREE.TorusGeometry(0.56, 0.045, 12, 56), glow('#a66bff', 1.5)));
+  gate.add(new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.018, 8, 48), glow('#6ff3ff', 1.4)));
+  gate.add(new THREE.Mesh(new THREE.CircleGeometry(0.54, 40), new THREE.MeshBasicMaterial({ color: '#4a2bb0', transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false })));
+  gate.rotation.y = -0.75; g.add(gate);
+  const sh = new THREE.Shape([[0.1, 0.5], [-0.26, -0.06], [-0.03, -0.06], [-0.1, -0.5], [0.27, 0.1], [0.04, 0.1]].map(([x, y]) => new THREE.Vector2(x, y)));
+  const bolt = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: 0.1, bevelEnabled: true, bevelSize: 0.02, bevelThickness: 0.02, bevelSegments: 2 }), new THREE.MeshStandardMaterial({ color: '#eafcff', emissive: '#5fe6ff', emissiveIntensity: 0.9, roughness: 0.35 }));
+  bolt.position.set(0.1, 0, 0.16); bolt.rotation.set(0, -0.5, -0.25); g.add(bolt);
+  for (const [y, l] of [[0.24, 0.36], [0, 0.5], [-0.24, 0.32]]) {   // estelas de velocidad
+    const m = new THREE.Mesh(new THREE.CapsuleGeometry(0.02, l, 4, 8), glow('#6ff3ff', 1.3)); m.rotation.z = Math.PI / 2; m.position.set(-0.36 - l / 4, y, 0.2); g.add(m);
+  }
+  g.add(photoGlow('#6a3be0', 1.5));
+  g.rotation.y = -0.5;   // de frente: la foto gira todos los objetos 0,5
+  const o = new THREE.Group(); o.add(g); return o;
+}
+// la mina, con más detalle que en la partida (allí se ve pequeña): cuerpo de metal, costuras de luz y púas
+function mineObject() {
+  const g = new THREE.Group(), metal = new THREE.MeshStandardMaterial({ color: '#56617a', metalness: 0.55, roughness: 0.38, flatShading: true }), steel = new THREE.MeshStandardMaterial({ color: '#cfd8e6', metalness: 0.6, roughness: 0.3 });
+  const light = new THREE.MeshBasicMaterial({ color: new THREE.Color('#2bd8ff').multiplyScalar(1.5), toneMapped: false });
+  g.add(new THREE.Mesh(new THREE.IcosahedronGeometry(0.4, 1), metal));
+  const belt = new THREE.Mesh(new THREE.TorusGeometry(0.4, 0.03, 8, 48), light); belt.rotation.x = Math.PI / 2; g.add(belt);
+  const up = new THREE.Vector3(0, 1, 0), dirs = [[0, 1, 0], [0, -1, 0]];
+  for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; dirs.push([Math.cos(a), i % 2 ? 0.6 : -0.6, Math.sin(a)]); }
+  for (const d of dirs) {
+    const v = new THREE.Vector3(...d).normalize(), q = new THREE.Quaternion().setFromUnitVectors(up, v);
+    const put = (geo, mat, r) => { const m = new THREE.Mesh(geo, mat); m.position.copy(v).multiplyScalar(r); m.quaternion.copy(q); g.add(m); };
+    put(new THREE.CylinderGeometry(0.085, 0.11, 0.08, 10), steel, 0.4); put(new THREE.ConeGeometry(0.06, 0.2, 10), steel, 0.53); put(new THREE.SphereGeometry(0.035, 10, 8), light, 0.64);
+  }
+  // ojo sensor mirando a la cámara
+  const eye = new THREE.Group(); eye.add(new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.19, 0.1, 20), steel));
+  const lens = new THREE.Mesh(new THREE.SphereGeometry(0.12, 18, 12), light); lens.scale.y = 0.5; lens.position.y = 0.05; eye.add(lens);
+  eye.rotation.x = Math.PI / 2; eye.position.z = 0.37; g.add(eye);
+  g.rotation.set(0.16, -0.75, 0.2);
+  const o = new THREE.Group(); o.add(photoGlow('#1f9fd8', 1.55), g); return o;
+}
 // objeto 3D de cada arma o habilidad para fotografiarlo
 function gearObject(id) {
   if (id === 'blaster') return buildBlaster(me.color).object;
   if (isAlien(id)) return gunTemplate(id, me.color).clone(true);
   if (id === 'sniper' || id === 'shotgun') { const t = gunTemplate(id, me.color); if (t) return t.clone(true); const o = buildBlaster(me.color).object; o.scale.set(...(id === 'sniper' ? [0.85, 0.85, 1.8] : [1.35, 1.35, 0.85])); return o; }
   if (id === 'charge') return makeGrenade();
+  if (id === 'hook') return hookObject();
+  if (id === 'dash') return dashObject();
+  if (id === 'mine') return mineObject();
   if (id === 'shield') { const g = new THREE.Group(); g.add(new THREE.Mesh(new THREE.SphereGeometry(0.5, 32, 20), shieldMat()));
     const core = new THREE.Mesh(new THREE.IcosahedronGeometry(0.16, 1), new THREE.MeshStandardMaterial({ color: '#d7dbe2', metalness: 0.8, roughness: 0.3, emissive: '#2bd8ff', emissiveIntensity: 0.6 })); g.add(core); return g; }
   return null;
