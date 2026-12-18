@@ -2700,6 +2700,24 @@ function nudgeSpin(dir) { spin.touched = true; spin.vel = dir * 4.5; }
   addEventListener('touchstart', enable, { passive: true, once: true });
   if (matchMedia('(pointer: coarse)').matches) enable();
   setInterval(() => { ui.hidden = !(touchMode && room && room.state === 'playing' && me.alive && $('settingsModal').hidden); }, 200);
+  // móvil a pantalla completa: Android deja pedirla al pulsar para jugar; en iPhone solo se consigue
+  // abriendo el juego desde la pantalla de inicio, así que se explica cómo con un aviso que se puede cerrar
+  const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const asApp = () => navigator.standalone || matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches;
+  const goFull = () => {
+    if (!touchMode || isIOS || asApp() || document.fullscreenElement || !document.documentElement.requestFullscreen) return;
+    document.documentElement.requestFullscreen({ navigationUI: 'hide' })
+      .then(() => screen.orientation?.lock?.('landscape').catch(() => {})).catch(() => { /* el navegador no deja */ });
+  };
+  document.addEventListener('click', e => { if (e.target.closest('#playBtn, #trainBtn, #joinCodeBtn, #createBtn')) goFull(); }, true);
+  if (isIOS && !asApp() && !localGet('gc-aviso-app')) {
+    const tip = document.createElement('p');
+    tip.id = 'appTip'; tip.className = 'appTip';
+    tip.innerHTML = '<span>Para jugar sin la barra de Safari: <b>Compartir</b> y luego <b>Añadir a pantalla de inicio</b>.</span>'
+      + '<button type="button" aria-label="Cerrar el aviso">×</button>';
+    tip.querySelector('button').addEventListener('click', () => { tip.remove(); localSet('gc-aviso-app', '1'); });
+    $('lobby').appendChild(tip);
+  }
   // palanca: el centro aparece donde pones el dedo; cuatro direcciones con zona muerta
   let stickId = null, sx = 0, sy = 0;
   const R = 56;
@@ -4052,8 +4070,8 @@ function updateHUD(now) {
   const rows = top.some(p => p.id === me.id) ? top : [...top.slice(0, 2), room.players.find(p => p.id === me.id)].filter(Boolean);
   $('leaders').innerHTML = rows.map(p => `<li class="${p.id === me.id ? 'me' : ''}"><span class="dot" style="background:${p.color}"></span>${esc(p.name)}<span class="k">${isGun() ? `${Math.min(GUN_ORDER.length, (p.gl || 0) + 1)}/${GUN_ORDER.length}` : p.kills}</span></li>`).join('');
   let hint = '';
-  if (me.alive && me.grab) hint = 'Espacio para impulsarte · F para soltarte';
-  else if (me.alive && nearestSurface(ROCKS, me.pos.toArray()).d - PLAYER_R < MOVE.grabReach) hint = 'F para agarrarte';
+  if (me.alive && me.grab) hint = touchMode ? '«Subir» para impulsarte · «Agarrar» para soltarte' : 'Espacio para impulsarte · F para soltarte';
+  else if (me.alive && nearestSurface(ROCKS, me.pos.toArray()).d - PLAYER_R < MOVE.grabReach) hint = touchMode ? '«Agarrar» para agarrarte' : 'F para agarrarte';
   $('grabHint').textContent = hint;
   $('lockHint').hidden = controlling() || !me.alive || !$('settingsModal').hidden;
   canvas.style.cursor = freeLook && controlling() ? 'none' : '';   // con ratón libre, que no tape la mira

@@ -755,7 +755,7 @@ button.play:disabled { clip-path: polygon(16px 0, calc(100% - 16px) 0, 100% 50%,
 #roomBox #mapCard { margin: 0 0 14px; }
 
 /* ---- móvil: la carga y el menú en una sola columna que se desplaza; nada se monta encima de nada ---- */
-@media (max-width: 760px), (max-height: 480px) and (max-width: 960px) {
+@media (max-width: 860px), (max-height: 480px) and (max-width: 960px) {
   .zg.big { font-size: 10.5vw; }
   .ld-sub { font-size: 14px; padding: 0 8px; }
   .ld-step, .ld-tip { font-size: 13px; }
@@ -1176,3 +1176,198 @@ body.watching #death, body.watching #grabHint, body.watching #lockHint, body.wat
 /* marcador por equipos: la letra del equipo junto al número, para no depender solo del color */
 #teamScore .sc.red::before { content: 'R'; } #teamScore .sc.blue::before { content: 'A'; }
 #teamScore .sc::before { font-size: .55em; opacity: .8; margin-right: 4px; vertical-align: .25em; letter-spacing: 0; }
+
+/* ======================================================================
+   MÓVIL TUMBADO (iPhone y Android en horizontal, con o sin barras del navegador)
+   Paneles a los lados y el personaje en el centro, como en el ordenador pero compacto.
+   Va al final para mandar sobre las reglas de pantalla estrecha de arriba.
+   ====================================================================== */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }   /* iOS agranda el texto al girar el móvil */
+:root { --sl: env(safe-area-inset-left, 0px); --sr: env(safe-area-inset-right, 0px); --sb: env(safe-area-inset-bottom, 0px); --st: env(safe-area-inset-top, 0px); }
+@media (orientation: landscape) and (max-height: 500px) {
+  /* barra de pestañas y engranaje */
+  .topbar { left: calc(10px + var(--sl)); right: calc(56px + var(--sr)); top: calc(6px + var(--st)); min-height: 0; flex-direction: row; justify-content: center; gap: 0; }
+  .topbar .logo { display: none; }
+  .topbar .tabs { position: static; transform: none; padding: 3px; }
+  .tabs button { font-size: 13px; padding: 7px 11px; gap: 5px; }
+  .tabs button svg { width: 13px; height: 13px; }
+  .tabs button[aria-selected=true]::after { left: 10px; right: 10px; }
+  #gearBtn { top: calc(6px + var(--st)); right: calc(8px + var(--sr)); width: 38px; height: 38px; padding: 7px; border-radius: 10px; }
+
+  /* textos de los paneles más pequeños */
+  .glass { padding: 10px; }
+  .ptitle { font-size: 16px; margin-bottom: 8px; }
+  .field { margin-bottom: 8px; gap: 4px; }
+  .field > span { font-size: 12px; }
+  .field input, #matchPanel input { padding: 7px 10px; font-size: 14px; }
+
+  /* Jugar: piloto a la izquierda, partida a la derecha, botón abajo en el centro */
+  #viewPlay { position: absolute; inset: 0; display: block; overflow: visible; padding: 0; pointer-events: none; }
+  #viewPlay .glass { position: absolute; flex: none; overflow: auto; overscroll-behavior: contain; pointer-events: auto;
+    top: calc(52px + var(--st)); bottom: auto; max-height: calc(100% - 60px - var(--st) - var(--sb)); }
+  #viewPlay #pilotPanel { left: calc(10px + var(--sl)); right: auto; width: min(200px, 25vw); }
+  #pilotPanel .ptitle { display: block; }
+  #viewPlay #matchPanel { right: calc(10px + var(--sr)); left: auto; width: min(220px, 28vw); }
+  #lvlBox { column-gap: 8px; row-gap: 5px; padding: 8px; }
+  #lvlBox .lvBadge { width: 34px; height: 38px; font-size: 18px; }
+  #lvlBox .lvTxt b { font-size: 14px; } #lvlBox .lvTxt small { font-size: 11px; }
+  #lvlBox { grid-template-columns: auto 1fr; } #lvlBox .xpBar { grid-column: 2; } #lvlBox .lvNums { grid-column: 2; grid-row: auto; justify-self: end; font-size: 11px; }
+  .lookCard .ltext b { font-size: 14px; } .lookCard .ltext small { font-size: 11px; } .lookCard .lgo { font-size: 11px; }
+  .lookCard { grid-template-columns: 44px 1fr; gap: 2px 8px; padding: 6px; }
+  .lookCard .lthumb { width: 44px; height: 44px; }
+  #trainBtn, #dailyBtn { margin-top: 8px; padding: 8px 10px; }
+  #trainBtn b, #dailyBtn b { font-size: 13px; } #trainBtn small, #dailyBtn small { font-size: 11px; }
+  .kind { margin-bottom: 8px; } .kind button { font-size: 13px; padding: 7px 4px; }
+  .step { margin: 8px 0 6px; font-size: 13px; }
+  .modeCard { padding: 5px 10px; } .modeCard b { font-size: 13px; } .modeCard small { font-size: 11px; }
+  #modeCards { gap: 4px; }
+  #mapCard { display: grid; }
+  #mapPicker { grid-template-columns: 1fr 1fr; gap: 5px; }
+  .mapLabel { font-size: 11px !important; } .mapOpt.rand .mapPic { height: 40px; } .mapOpt.rand .mapLabel svg { width: 22px; height: 22px; padding: 3px; }
+  #codeBox b { font-size: 20px; } .hostNote { font-size: 11px; padding: 6px 8px; }
+  #settingsBox h3, .rosterHead { font-size: 14px; } #settingsBox .row { font-size: 12px; } #settingsBox select { font-size: 12px; padding: 5px 6px; }
+  #playBox { position: absolute; left: 50%; right: auto; bottom: calc(8px + var(--sb)); transform: translateX(-50%); width: max-content; padding: 0; background: none; gap: 4px; z-index: 5; }
+  button.play { font-size: 18px; padding: 10px 34px; }
+  button.play:disabled { font-size: 15px; padding: 10px 26px; }
+  #playHint { font-size: 11px; max-width: min(300px, 34vw); }
+
+  /* Taquilla: partes del look a la izquierda, opciones a la derecha */
+  #slots { left: calc(10px + var(--sl)); right: auto; top: calc(52px + var(--st)); width: min(200px, 26vw); grid-template-columns: 1fr 1fr; gap: 5px;
+    max-height: calc(100% - 60px - var(--st) - var(--sb)); overflow: auto; pointer-events: auto; }
+  #slots .ptitle { display: none; }
+  .slot { grid-template-columns: 1fr; justify-items: center; text-align: center; gap: 3px; padding: 6px 4px; }
+  .slot[aria-pressed=true] { transform: none; }
+  .sthumb { width: 38px; height: 38px; } .sthumb.swatch { width: 30px; height: 30px; margin: 4px; }
+  .stext small { font-size: 11px; } .stext b { font-size: 13px; }
+  #shelf { left: auto; right: calc(10px + var(--sr)); top: calc(52px + var(--st)); bottom: auto; width: min(250px, 31vw);
+    max-height: calc(100% - 60px - var(--st) - var(--sb)); padding: 8px; }
+  #shelfTitle { font-size: 14px; } #shelf .tile b, #shelf .tile small { font-size: 11px; }
+  #shelf .tile { white-space: nowrap; }
+  #viewPlay .note, #shelf .note { font-size: 12px; }
+  #viewPlay .setBtn { font-size: 13px; padding: 7px 10px; }
+  .codeRow { gap: 5px; }
+  #shelfGrid { grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  #lockerBox { bottom: calc(8px + var(--sb)); gap: 4px; }
+  #lockerDone { font-size: 18px; padding: 9px 36px; }
+  .spinRow { font-size: 11px; gap: 8px; } .spinBtn { width: 34px; height: 34px; padding: 7px; }
+
+  /* Pase: información a la izquierda y fila de premios abajo */
+  #passInfo { left: calc(10px + var(--sl)); right: auto; top: calc(52px + var(--st)); width: min(220px, 30vw); padding: 10px 12px; gap: 4px;
+    max-height: calc(100% - 60px - var(--st) - var(--sb)); overflow: auto; }
+  #passInfo .note { display: none; }
+  .passLv b { font-size: 18px; } .passLv small { font-size: 11px; }
+  #passPick { margin-top: 2px; padding: 8px 10px; } #passPick b { font-size: 17px; } #passPick .pkind, #passPick .st { font-size: 12px; }
+  #passPanel { left: calc(20px + min(220px, 30vw) + var(--sl)); right: calc(8px + var(--sr)); bottom: calc(4px + var(--sb)); }
+  #passTrack { gap: 8px; padding: 4px 2px; }
+  .prew { width: 78px; height: 96px; } .prew .nm { height: 24px; font-size: 11px; }
+  .prew .sw { width: 40px; height: 40px; margin: -20px; }
+
+  /* Perfil */
+  #profilePanel { left: auto; right: calc(10px + var(--sr)); top: calc(52px + var(--st)); width: min(420px, 52vw); max-height: calc(100% - 60px - var(--st) - var(--sb)); }
+
+  /* Ajustes, como pestaña del lobby y como ventana en partida */
+  #settingsModal { width: calc(100% - 20px - var(--sl) - var(--sr)); max-height: calc(100% - 16px); padding: 12px; gap: 10px; }
+  #settingsModal.screen { top: calc(52px + var(--st)); max-height: calc(100% - 60px - var(--st) - var(--sb)); }
+  #setTitle { font-size: 18px; margin: 0; }
+  .setTabs { flex-wrap: nowrap; overflow-x: auto; gap: 4px; }
+  .setTabs button { font-size: 13px; padding: 6px 10px; white-space: nowrap; }
+  .setGrid { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .setSec { padding: 10px; gap: 8px; } .setSec h3 { font-size: 16px; }
+
+  /* fin de partida y subida de nivel: a la derecha, sin tapar el podio */
+  #results { right: calc(56px + var(--sr)); top: calc(8px + var(--st)); bottom: auto; transform: none; width: min(400px, 52vw); max-height: calc(100% - 16px - var(--st) - var(--sb)); padding-bottom: 10px; --cut: 14px; animation: none; }
+  .rhead { padding: 10px 14px 8px; } .rhead small { font-size: 11px; } .rhead h2 { font-size: 22px; margin: 3px 0 2px; } .rhead p { font-size: 12px; }
+  .rstats { grid-template-columns: repeat(5, 1fr); margin: 8px 14px 4px; } .rstats div { padding: 5px 6px; } .rstats b { font-size: 17px; } .rstats small { font-size: 11px; }
+  .rxp { margin: 2px 14px 6px !important; gap: 3px; } .rxp b { font-size: 15px; } .rxp small { font-size: 11px; }
+  .rlist { margin: 8px 14px 0; gap: 3px; } .rlist li { grid-template-columns: 20px minmax(0, 1fr) 32px 32px 32px; gap: 6px; padding: 3px 8px; font-size: 12px; }
+  .rface { width: 26px; height: 26px; border-radius: 6px; } .rlist .who { gap: 6px; } .rlist .pos, .rlist .num { font-size: 14px; }
+  .rlist .head .num, .rlist .head { font-size: 11px; } .rfoot { margin: 10px 14px 0; font-size: 11px; }
+  #lvlUp { right: calc(10px + var(--sr)); left: auto; top: 50%; bottom: auto; transform: translateY(-50%); width: min(360px, 50vw); max-height: calc(100% - 16px); overflow: auto; padding: 14px; animation: none; }
+
+  /* partida en táctil: respetar la muesca del iPhone */
+  #tBtns { right: calc(12px + var(--sr)); bottom: calc(10px + var(--sb)); }
+  /* avisos de derribos: debajo del reloj, centrados y solo los dos últimos, para no tapar el marcador ni el arma */
+  #feed { right: auto; left: 50%; top: calc(88px + var(--st)); transform: translateX(-50%); justify-items: center; gap: 3px; }
+  #feed li { font-size: 11px; padding: 3px 10px 3px 12px; }
+  #feed li:nth-last-child(n+3) { display: none; }
+  #stickBase { left: calc(90px + var(--sl)); }
+  body.touch #radarBox { margin-left: var(--sl); }
+  body.touch #vitals { left: calc(10px + var(--sl)); }
+}
+body.touch .kbOnly { display: none; }   /* pistas de teclado: no en pantallas táctiles */
+
+/* ======================================================================
+   MÓVIL DE PIE (iPhone y Android en vertical)
+   ====================================================================== */
+@media (orientation: portrait) and (max-width: 500px) {
+  .topbar { left: calc(8px + var(--sl)); right: calc(52px + var(--sr)); top: calc(8px + var(--st)); }
+  .topbar .tabs { padding: 3px; max-width: 100%; }
+  .tabs button { font-size: 12px; padding: 7px 7px; gap: 0; }
+  .tabs button svg { display: none; }
+  .tabs button[aria-selected=true]::after { left: 6px; right: 6px; }
+  #gearBtn { top: calc(8px + var(--st)); right: calc(8px + var(--sr)); width: 38px; height: 38px; padding: 7px; border-radius: 10px; }
+  /* Taquilla: casillas compactas arriba, opciones abajo, y el personaje asoma en medio */
+  #slots { top: calc(56px + var(--st)); left: 10px; right: 10px; gap: 5px; grid-template-columns: repeat(4, 1fr); }
+  .stext b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+  .slot { padding: 6px 3px; gap: 3px; }
+  .sthumb { width: 36px; height: 36px; } .sthumb.swatch { width: 28px; height: 28px; margin: 4px; }
+  .stext small { font-size: 11px; } .stext b { font-size: 13px; }
+  #shelf { left: 10px; right: 10px; bottom: calc(112px + var(--sb)); max-height: 38%; padding: 10px; }
+  #lockerBox { bottom: calc(12px + var(--sb)); }
+  #lockerDone { font-size: 20px; padding: 10px 40px; }
+  /* Ajustes y perfil empiezan justo debajo de las pestañas */
+  #settingsModal.screen { top: calc(56px + var(--st)); max-height: calc(100% - 66px - var(--st) - var(--sb)); padding: 12px; }
+  #setTitle { font-size: 20px; }
+  .setTabs button { font-size: 13px; padding: 6px 10px; }
+  #profilePanel { top: calc(56px + var(--st)); max-height: calc(100% - 66px - var(--st) - var(--sb)); }
+  #passInfo { top: calc(56px + var(--st)); }
+  #viewPlay { padding-top: calc(56px + var(--st)); }
+  #playBox { padding-bottom: calc(16px + var(--sb)); }
+}
+/* aviso en iPhone: cómo abrir el juego sin la barra de Safari */
+.appTip { position: absolute; z-index: 6; left: 50%; top: calc(54px + var(--st)); transform: translateX(-50%); width: max-content; max-width: min(420px, calc(100% - 24px));
+  margin: 0; display: flex; align-items: center; gap: 6px; padding: 4px 4px 4px 12px; font: 500 12px/1.3 var(--body); color: var(--text);
+  background: rgba(7, 12, 26, .88); border: 1px solid var(--ion); pointer-events: auto; }
+.appTip b { color: var(--ion); font-weight: 600; }
+.appTip button { flex: none; width: 32px; height: 32px; padding: 0; font: 400 20px/1 var(--body); color: var(--text); background: transparent; border: 0; box-shadow: none; }
+@media (orientation: landscape) and (max-height: 500px) { .appTip { top: calc(50px + var(--st)); bottom: auto; max-width: min(300px, 38vw); } }
+@media (orientation: portrait) and (max-width: 500px) { .appTip { top: auto; bottom: calc(118px + var(--sb)); } }
+#lobby:has(#viewPlay[hidden]) .appTip { display: none; }   /* solo en la pestaña Jugar */
+/* móvil: «Volver a la partida» y «Abandonar» siempre a la vista al pie de los ajustes */
+@media (max-height: 500px), (max-width: 500px) {
+  #settingsModal:not(.screen) .setFoot { position: sticky; bottom: -12px; z-index: 2; margin: 0 -12px -12px; padding: 8px 12px; background: rgba(7, 11, 24, .96); border-top: 1px solid var(--line); }
+  #settingsModal:not(.screen) .setFoot button { font-size: 14px; padding: 8px 14px; }
+}
+@media (orientation: portrait) and (max-width: 500px) {
+  #results { left: 8px; right: 8px; width: auto; top: auto; bottom: calc(8px + var(--sb)); max-height: 62%; --cut: 14px; }
+  .rhead { padding: 12px 16px 10px; } .rhead h2 { font-size: 24px; }
+  .rstats { grid-template-columns: repeat(5, 1fr); margin: 10px 16px 4px; } .rstats div { padding: 6px; } .rstats b { font-size: 18px; } .rstats small { font-size: 11px; }
+  .rxp { margin: 4px 16px 8px; }
+  .rlist { margin: 8px 16px 0; } .rlist li { grid-template-columns: 20px minmax(0, 1fr) 34px 34px 34px; gap: 6px; padding: 4px 8px; font-size: 13px; }
+  .rface { width: 28px; height: 28px; } .rlist .pos, .rlist .num { font-size: 15px; } .rfoot { margin: 10px 16px 0; }
+}
+/* HUD de partida en móvil: que el reloj, el radar, el arma, quién te dispara y los avisos no se monten */
+@media (orientation: landscape) and (max-height: 500px) {
+  body.touch #attacker { left: calc(166px + var(--sl)); top: calc(8px + var(--st)); width: 136px; padding: 6px 10px 8px; gap: 3px; }
+  body.touch #attacker b { font-size: 14px; }
+  body.touch #vitals { top: 160px; }
+}
+@media (orientation: portrait) and (max-width: 500px) {
+  body.touch #radarBox { transform: scale(.6); }
+  #matchInfo { top: calc(8px + var(--st)); transform: translateX(-50%) scale(.85); transform-origin: top center; }
+  body.touch #weapon { top: calc(96px + var(--st)); transform: scale(.62); }
+  body.touch #attacker { left: auto; right: 8px; top: calc(160px + var(--st)); width: 150px; padding: 6px 10px 8px; gap: 3px; }
+  body.touch #attacker b { font-size: 14px; }
+  body.touch #vitals { top: calc(178px + var(--st)); transform: scale(.65); }
+  #feed { right: 8px; top: calc(232px + var(--st)); gap: 3px; }
+  #feed li { font-size: 11px; padding: 3px 10px 3px 12px; }
+  #feed li:nth-last-child(n+3) { display: none; }
+}
+/* avisos grandes en el centro (derribado, rachas): que quepan en la pantalla del móvil */
+@media (max-width: 500px), (max-height: 500px) {
+  #death b { font-size: clamp(20px, 7vw, 30px); padding: 0 12px; max-width: calc(100vw - 24px); line-height: 1.15; }
+  #death small { font-size: 15px; }
+  #banner { max-width: calc(100% - 24px); }
+  #banner b { font-size: clamp(20px, 7vw, 30px); }
+  #banner small { font-size: 12px; }
+}

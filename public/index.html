@@ -2,7 +2,12 @@
 <html lang="es">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Gravedad Cero">
   <title>Gravedad Cero: shooter multijugador en gravedad cero</title>
   <meta name="description" content="Juego de disparos multijugador en 3D sin gravedad. Vuela con tu mochila propulsora entre asteroides y planetas, crea una sala privada para jugar con amigos o entra en una partida con bots. Gratis, en el navegador y sin instalar nada.">
   <link rel="canonical" href="https://gravedad-cero.vercel.app/">
@@ -270,7 +275,7 @@
         <path class="track" d="M15 62 A 130 130 0 0 1 205 62" />
         <path id="fuelFill" class="fill" d="M15 62 A 130 130 0 0 1 205 62" pathLength="100" />
       </svg>
-      <b id="fuelText">100%</b><small>Combustible · Shift sprint</small>
+      <b id="fuelText">100%</b><small>Combustible<span class="kbOnly"> · Shift sprint</span></small>
     </div>
 
     <!-- arma que llevas y habilidad con su recarga -->
