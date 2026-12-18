@@ -13,6 +13,15 @@ Se juega en el navegador, sin instalar nada y sin crear una cuenta.
 > **Si lo abres desde el móvil**, escribe la dirección en la barra de direcciones del navegador, no en el buscador de
 > Google. El juego es nuevo y Google todavía no lo tiene en sus resultados, así que una búsqueda no lo encuentra.
 
+## Vídeos de demostración
+
+Pulsa una imagen para ver el vídeo.
+
+| En el ordenador (1:09) | En el móvil (0:39) |
+|---|---|
+| [![Vídeo del juego en el ordenador](docs/capturas/readme/04-partida.jpg)](docs/videos/demo-ordenador.mp4) | [![Vídeo del juego en el móvil](docs/capturas/readme/07-movil-partida.jpg)](docs/videos/demo-movil.mp4) |
+| Taquilla, sala privada con código, partida entre dos navegadores y podio | Taquilla y partida con los dos joysticks, en horizontal |
+
 Proyecto intermodular de DAM en el INS Baix Camp (DevChallenge 3), hecho con agentes de IA del 24 de noviembre al
 17 de diciembre de 2026.
 
@@ -129,6 +138,8 @@ En móvil y tableta aparecen controles táctiles, y en el móvil se juega siempr
 | Mirar | Joystick derecho, o arrastrar el dedo por la derecha |
 | Disparar | Botón Disparar. Si arrastras el dedo sin soltarlo, también apuntas |
 | Lo demás | Botones Apuntar, Subir, Bajar, Agarrar, Recargar y tu habilidad |
+
+![Taquilla en el móvil](docs/capturas/readme/08-movil-taquilla.jpg)
 
 Para jugar a pantalla completa en un iPhone: Safari > Compartir > **Añadir a pantalla de inicio**.
 
