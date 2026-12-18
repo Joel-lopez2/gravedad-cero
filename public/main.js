@@ -2699,7 +2699,12 @@ function nudgeSpin(dir) { spin.touched = true; spin.vel = dir * 4.5; }
   };
   addEventListener('touchstart', enable, { passive: true, once: true });
   if (matchMedia('(pointer: coarse)').matches) enable();
-  setInterval(() => { ui.hidden = !(touchMode && room && room.state === 'playing' && me.alive && $('settingsModal').hidden); }, 200);
+  setInterval(() => {
+    ui.hidden = !(touchMode && room && room.state === 'playing' && me.alive && $('settingsModal').hidden);
+    // el botón de habilidad dice cuál llevas (Carga, Escudo, Gancho o Mina)
+    const ab = ABILITIES[me.loadout.ability], name = ab ? ab.name.split(' ')[0] : 'Carga', btn = $('tbAbil');
+    if (btn && btn.textContent !== name) { btn.textContent = name; btn.setAttribute('aria-label', `Usar la habilidad: ${ab ? ab.name : 'Carga explosiva'}`); }
+  }, 200);
   // móvil a pantalla completa: Android deja pedirla al pulsar para jugar; en iPhone solo se consigue
   // abriendo el juego desde la pantalla de inicio, así que se explica cómo con un aviso que se puede cerrar
   const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -2738,7 +2743,7 @@ function nudgeSpin(dir) { spin.touched = true; spin.vel = dir * 4.5; }
     capture(zone, e); setDir(0, 0);
   });
   zone.addEventListener('pointermove', e => { if (e.pointerId === stickId) setDir(e.clientX - sx, e.clientY - sy); });
-  const stickEnd = e => { if (e.pointerId !== stickId) return; stickId = null; base.classList.remove('on'); setDir(0, 0); };
+  const stickEnd = e => { if (e.pointerId !== stickId) return; stickId = null; base.classList.remove('on'); base.style.left = base.style.top = ''; setDir(0, 0); };
   zone.addEventListener('pointerup', stickEnd); zone.addEventListener('pointercancel', stickEnd);
   // mirar: arrastrar el dedo por la mitad derecha gira la cámara (más sensible que el ratón)
   let lookId = null, lx = 0, ly = 0;
@@ -2755,6 +2760,34 @@ function nudgeSpin(dir) { spin.touched = true; spin.vel = dir * 4.5; }
   });
   const lookEnd = e => { if (e.pointerId === lookId) lookId = null; };
   look.addEventListener('pointerup', lookEnd); look.addEventListener('pointercancel', lookEnd);
+  // joystick de cámara (abajo a la derecha): cuanto más lo inclinas, más rápido gira la vista
+  const lb = $('lookStick'), lk = $('lookKnob'), LR = 42;
+  let lsId = null, lcx = 0, lcy = 0, lvx = 0, lvy = 0, lsT = performance.now();
+  const lsMove = e => {
+    if (e.pointerId !== lsId) return;
+    let dx = e.clientX - lcx, dy = e.clientY - lcy; const l = Math.hypot(dx, dy);
+    if (l > LR) { dx *= LR / l; dy *= LR / l; }
+    lk.style.transform = `translate(${dx}px, ${dy}px)`; lvx = dx / LR; lvy = dy / LR;
+  };
+  lb.addEventListener('pointerdown', e => {
+    e.preventDefault(); e.stopPropagation(); lsId = e.pointerId;
+    const r = lb.getBoundingClientRect(); lcx = r.left + r.width / 2; lcy = r.top + r.height / 2;
+    capture(lb, e); lb.classList.add('on'); lsMove(e);
+  });
+  lb.addEventListener('pointermove', lsMove);
+  const lsEnd = e => { if (e.pointerId !== lsId) return; lsId = null; lvx = lvy = 0; lk.style.transform = ''; lb.classList.remove('on'); };
+  lb.addEventListener('pointerup', lsEnd); lb.addEventListener('pointercancel', lsEnd);
+  const curve = v => Math.sign(v) * Math.pow(Math.max(0, Math.abs(v) - 0.1) / 0.9, 1.5);   // zona muerta y más control en lo fino
+  (function lsLoop() {
+    requestAnimationFrame(lsLoop);
+    const now = performance.now(), dt = Math.min(0.05, (now - lsT) / 1000); lsT = now;
+    if (lsId === null || !me.alive) return;
+    const rate = (1.2 + settings.sens * 2.4) * (isAiming() ? settings.adsSens : 1) * (settings.aimAssist && me.onTarget ? 0.7 : 1);
+    const yaw = -curve(lvx) * rate * dt * (settings.invertX ? -1 : 1), pitch = -curve(lvy) * rate * 0.75 * dt * (settings.invertY ? -1 : 1);
+    me.quat.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw))
+      .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), pitch)).normalize();
+    if (Math.abs(lvy) > 0.1) lastPitchT = now;
+  })();
   // botones: mantener (disparar, subir, bajar, turbo, girar), alternar (apuntar) o tocar (agarrar, carga, recargar)
   for (const b of ui.querySelectorAll('.tb')) {
     const act = b.dataset.act, mode = b.dataset.mode;
@@ -3605,7 +3638,7 @@ const tutDummy = () => [...others.values()].find(x => x.info && x.info.name === 
 const TUT = [
   { title: 'Toma el control', text: () => 'Haz clic en la pantalla para mirar con el ratón.', skip: () => touchMode, done: () => controlling() },
   { title: 'Muévete sin gravedad',
-    text: () => tutSay('Palanca izquierda para moverte, arrastra a la derecha para mirar. Atraviesa los 3 aros.', `${tutKey('forward', 'left', 'back', 'right')} para volar. ${tutKey('up')} sube y ${tutKey('down')} baja. Atraviesa los 3 aros.`),
+    text: () => tutSay('Joystick izquierdo para moverte y joystick derecho para mirar. «Subir» y «Bajar» al lado. Atraviesa los 3 aros.', `${tutKey('forward', 'left', 'back', 'right')} para volar. ${tutKey('up')} sube y ${tutKey('down')} baja. Atraviesa los 3 aros.`),
     start(t) { let from = me.pos.clone(); t.rings = [[12, 0, 0], [12, 0.35, 0.25], [12, -0.3, 0.3]].map(([d, s, u]) => { const p = tutSpot(d, from, s, u), r = tutRing(p, from); from = p; return r; }); t.n = 0; },
     tick(t) { const r = t.rings[t.n]; if (r && me.pos.distanceTo(r.position) < 3.2) { r.visible = false; t.n++; S.play('hitmark'); burst(r.position, { count: 16, speed: 7, size: 0.35, life: 0.4, gravity: 0, color: ['#6ff3ff', '#ffffff'], up: 0 }); } t.rings.forEach((x, i) => { x.material = glowMat('#6ff3ff', i === t.n ? 0.9 : 0.25); }); return t.n / 3; },
     mark: t => t.rings[t.n] && t.rings[t.n].position, end(t) { for (const r of t.rings) game.scene.remove(r); } },
@@ -4345,7 +4378,7 @@ function renderGearShelf() {
     const st = GEAR_STATS[g.id], on = g.id === cur;
     const stats = st ? `<span class="stats">Daño ${bars(st[0])}<br>Cadencia ${bars(st[1])}<br>Alcance ${bars(st[2])}</span>` : `<span class="stats">Recarga ${g.cooldown} s</span>`;
     const pic = gearPic(g.id), need = weapon ? 1 : UNLOCKS.ability[g.id] || 1, locked = need > playerLevel();
-    return `<button type="button" class="tile${locked ? ' locked' : ''}" role="radio" aria-checked="${on}" ${locked ? 'aria-disabled="true"' : ''} tabindex="${on ? 0 : -1}" data-v="${g.id}" title="${g.desc}"><span class="pic">${pic ? `<img alt="" src="${pic}">` : `<span class="gearPic">${GEAR_ICONS[g.id]}</span>`}${locked ? `<span class="lockTag">Nivel ${need}</span>` : ''}</span>${g.name}${stats}</button>`;
+    return `<button type="button" class="tile${locked ? ' locked' : ''}" role="radio" aria-checked="${on}" ${locked ? 'aria-disabled="true"' : ''} tabindex="${on ? 0 : -1}" data-v="${g.id}" title="${g.desc}"><span class="pic">${pic ? `<img alt="" src="${pic}">` : `<span class="gearPic">${GEAR_ICONS[g.id]}</span>`}${locked ? `<span class="lockTag">Nivel ${need}</span>` : ''}</span><span class="tName">${g.name}</span>${stats}</button>`;
   }).join('');
   const missing = list.map(g => g.id).filter(id => !thumbs.has(gearKey(id)));
   if (missing.length) wantGear(missing);
@@ -5092,7 +5125,7 @@ function renderLocker() {
     if (v === null) return `<p class="shelfGroup">${name}</p>`;
     const need = unlockLevel(cat, v), locked = !on && need > playerLevel();
     return `<button type="button" class="tile${locked ? ' locked' : ''}" role="radio" aria-checked="${on}" aria-disabled="${locked}" tabindex="${on ? 0 : -1}" data-v="${v}"${locked ? ` title="Se desbloquea en el nivel ${need}"` : ''}>
-      <span class="pic${key ? '' : ' swatch'}">${key ? (thumbs.get(key) ? `<img alt="" src="${thumbs.get(key)}">` : '<span class="shimmer"></span>') : `<span style="background:${swBg(v)}"></span>`}</span>${locked ? `<span class="lockTag">Nivel ${need}</span>` : ''}${name}</button>`;
+      <span class="pic${key ? '' : ' swatch'}">${key ? (thumbs.get(key) ? `<img alt="" src="${thumbs.get(key)}">` : '<span class="shimmer"></span>') : `<span style="background:${swBg(v)}"></span>`}</span>${locked ? `<span class="lockTag">Nivel ${need}</span>` : ''}<span class="tName">${name}</span></button>`;
   }).join('');
   for (const [v, , , key] of items) if (v && key && !thumbs.has(key)) wantThumb(key);
 }

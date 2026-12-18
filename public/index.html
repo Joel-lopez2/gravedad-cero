@@ -300,6 +300,7 @@
     <div id="touchUI" hidden>
       <div id="lookZone" aria-hidden="true"></div>
       <div id="stickZone" aria-label="Palanca de movimiento"><div id="stickBase"><div id="stickKnob"></div></div></div>
+      <div id="lookStick" aria-label="Joystick de cámara"><div id="lookKnob"></div></div>
       <div id="tBtns">
         <button type="button" class="tb fire" data-act="fire" data-mode="hold" aria-label="Disparar">Disparar</button>
         <button type="button" class="tb aim" data-act="aim" data-mode="toggle" aria-label="Apuntar">Apuntar</button>
@@ -307,11 +308,8 @@
         <button type="button" class="tb down" data-act="down" data-mode="hold" aria-label="Bajar">Bajar</button>
         <button type="button" class="tb sprint" data-act="sprint" data-mode="hold" aria-label="Turbo">Turbo</button>
         <button type="button" class="tb grab" data-act="grab" data-mode="tap" aria-label="Agarrarse">Agarrar</button>
-        <button type="button" class="tb charge" data-act="charge" data-mode="tap" aria-label="Lanzar carga">Carga</button>
+        <button type="button" class="tb charge" id="tbAbil" data-act="charge" data-mode="tap" aria-label="Lanzar carga">Carga</button>
         <button type="button" class="tb reload" data-act="reload" data-mode="tap" aria-label="Recargar">Recargar</button>
-        <button type="button" class="tb swap" data-act="swap" data-mode="tap" aria-label="Armería: cambiar de arma">Armería</button>
-        <button type="button" class="tb emote" data-act="emote" data-mode="tap" aria-label="Gestos">Gestos</button>
-        <button type="button" class="tb chat" data-act="chat" data-mode="tap" aria-label="Chat rápido">Chat</button>
         <button type="button" class="tb rollL" data-act="rollL" data-mode="hold" aria-label="Girar a la izquierda">&#10226;</button>
         <button type="button" class="tb rollR" data-act="rollR" data-mode="hold" aria-label="Girar a la derecha">&#10227;</button>
       </div>
@@ -333,6 +331,8 @@
   <button type="button" id="replayTag" class="hpanel" hidden>Repetición del derribo final <small>Toca o pulsa espacio para saltar</small></button>
   <!-- gestos: en partida y en el podio final -->
   <div id="emoteWheel" class="hpanel" role="menu" aria-label="Gestos" hidden></div>
+  <div id="rotateMsg" role="alert"><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="20" y="6" width="24" height="42" rx="4" fill="none" stroke="currentColor" stroke-width="3"/><path d="M10 52a24 24 0 0 0 40 2" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M48 46l3 8-8 1" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg><b>Gira el móvil</b><span>Gravedad Cero se juega en horizontal.</span></div>
+
   <section id="results" hidden>
     <header class="rhead">
       <small id="rMap">Informe de combate · Asteroides helados</small>

@@ -1371,3 +1371,143 @@ body.touch .kbOnly { display: none; }   /* pistas de teclado: no en pantallas t�
   #banner b { font-size: clamp(20px, 7vw, 30px); }
   #banner small { font-size: 12px; }
 }
+
+/* ======================================================================
+   MÓVIL EN HORIZONTAL, VERSIÓN 2 (iPhone con las barras de Safari: unos 610×260)
+   Todo más pequeño para ver el personaje y el juego; casillas y tarjetas del mismo tamaño.
+   ====================================================================== */
+@media (orientation: landscape) and (max-height: 500px) {
+  /* pestañas y engranaje más bajos */
+  .topbar { top: calc(4px + var(--st)); right: calc(46px + var(--sr)); }
+  .tabs button { font-size: 12px; padding: 6px 9px; }
+  #gearBtn { top: calc(4px + var(--st)); width: 34px; height: 34px; padding: 6px; }
+  .glass { padding: 8px; }
+  .ptitle { font-size: 14px; margin-bottom: 6px; }
+
+  /* Taquilla: casillas iguales en dos columnas, tarjetas iguales en tres, el personaje libre en medio */
+  #slots { top: calc(42px + var(--st)); width: min(176px, 25vw); grid-auto-rows: 1fr; gap: 4px; max-height: calc(100% - 48px - var(--st) - var(--sb)); }
+  .slot { padding: 4px 3px; gap: 2px; min-width: 0; }
+  .sthumb { width: 26px; height: 26px; } .sthumb.swatch { width: 20px; height: 20px; margin: 3px; }
+  .stext { min-width: 0; width: 100%; }
+  .stext small, .stext b { display: block; font-size: 11px; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #shelf { top: calc(42px + var(--st)); width: min(210px, 30vw); max-height: calc(100% - 48px - var(--st) - var(--sb)); padding: 6px; }
+  #shelf header { margin-bottom: 4px; }
+  #shelfCount, #shelf .note { display: none; }
+  #shelfGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+  #shelf .tName { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; min-width: 0; height: 2.5em; font-size: 11px; line-height: 1.25; overflow: hidden; text-align: center; letter-spacing: -.25px; margin: 0 -2px; }
+  #shelf .tile { white-space: normal; min-width: 0; padding: 3px 3px 4px; gap: 2px; align-content: start; }
+  #shelf .tile .pic { width: 100%; height: 54px; aspect-ratio: auto; }
+  #shelf .tile .pic img { object-fit: cover; }
+  #shelf .tile b, #shelf .tile small { display: block; font-size: 11px; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #shelf .tile .stats { display: none; }
+  #shelf .lockTag { font-size: 11px; }
+  .shelfGroup { font-size: 11px; margin: 2px 0; }
+  #lockerBox { bottom: calc(4px + var(--sb)); gap: 2px; }
+  #lockerDone { font-size: 15px; padding: 6px 26px; }
+  .spinRow { font-size: 0; gap: 70px; } .spinBtn { width: 30px; height: 30px; padding: 6px; }
+
+  /* Pase: columna estrecha a la izquierda y premios pequeños */
+  #passInfo { top: calc(42px + var(--st)); width: min(168px, 26vw); padding: 8px; max-height: calc(100% - 48px - var(--st) - var(--sb)); }
+  #passInfo .ptitle { display: none; }
+  .passLv b { font-size: 15px; }
+  #passPick { padding: 6px 8px; } #passPick b { font-size: 14px; } #passPick .rar { font-size: 11px; }
+  #passPanel { left: calc(16px + min(168px, 26vw) + var(--sl)); }
+  .prew { width: 60px; height: 76px; } .prew .nm { height: 20px; font-size: 11px; }
+  .prew .lk, .prew .ok { width: 18px; height: 18px; top: 4px; right: 4px; }
+  .pslot { gap: 4px; } .pslot .lvl { min-width: 22px; height: 22px; font-size: 12px; } .pslot::after { bottom: 9px; }
+
+  /* Perfil: panel estrecho a la derecha con letra pequeña */
+  #profilePanel { top: calc(42px + var(--st)); width: min(300px, 46vw); max-height: calc(100% - 48px - var(--st) - var(--sb)); padding: 8px 10px; }
+  .lvlHead b { font-size: 16px; white-space: nowrap; } .lvlHead small { font-size: 11px; }
+  .xpBar.big { height: 6px; margin: 4px 0 8px; }
+  .pfSub { font-size: 13px; margin: 4px 0 5px; }
+  .pfDaily li, .pfNext li { font-size: 12px; padding: 5px 8px; }
+  .pfDaily .dRew, .pfNext li b { font-size: 11px; }
+  .pfAch { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 4px; }
+  .pfAch li { grid-template-columns: 26px 1fr; column-gap: 6px; padding: 5px 6px; }
+  .pfAch .achIco { width: 26px; height: 26px; } .pfAch .achIco svg { width: 14px; height: 14px; }
+  .pfAch b { font-size: 11px; } .pfAch small { font-size: 11px; }
+  .pfStats { gap: 4px; } .pfStats div { padding: 5px 8px; } .pfStats dt { font-size: 11px; } .pfStats dd { font-size: 15px; }
+  .codeUse label { font-size: 12px; } .codeUse input { font-size: 12px; }
+
+  /* Ajustes: letra pequeña y, en táctil, sin las teclas del teclado */
+  #settingsModal.screen { top: calc(42px + var(--st)); max-height: calc(100% - 48px - var(--st) - var(--sb)); }
+  #settingsModal { padding: 8px 10px; gap: 6px; }
+  #setTitle { font-size: 15px; }
+  .setTabs button { font-size: 12px; padding: 5px 9px; }
+  .setGrid, .setCol { gap: 6px; }
+  .setSec { padding: 8px; gap: 6px; } .setSec h3 { font-size: 13px; }
+  .setRow { font-size: 12px; gap: 2px 8px; } .setRow > small, .setNote { font-size: 11px; line-height: 1.3; }
+  .setRow .chips button, .chips button { font-size: 12px; padding: 4px 9px; }
+  .setRow input[type=checkbox] { width: 18px; height: 18px; }
+  .bindRow { grid-template-columns: 1fr 78px 78px; font-size: 12px; } .bindRow button { font-size: 12px; padding: 4px; }
+  body.touch .setSec:has(.bindList) { display: none; }
+  .armory { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 5px; }
+  .armory .tile { grid-template-columns: 40px minmax(0, 1fr); padding: 4px; gap: 6px; }
+  .armory .pic { display: block; } .armory b { font-size: 13px; } .armory .stats { font-size: 11px; }
+
+  /* Jugar: paneles algo más bajos */
+  #viewPlay .glass { top: calc(42px + var(--st)); max-height: calc(100% - 48px - var(--st) - var(--sb)); }
+  button.play { font-size: 16px; padding: 8px 28px; }
+  #playHint { font-size: 11px; }
+  .appTip { top: calc(40px + var(--st)); }
+}
+
+/* ---- partida en móvil tumbado: HUD pequeño arriba, dos joysticks abajo y pocos botones ---- */
+#lookStick { display: none; }
+#rotateMsg { display: none; }
+@media (orientation: landscape) and (max-height: 500px) {
+  /* HUD: radar, vida y combustible arriba a la izquierda; reloj en el centro; arma arriba a la derecha */
+  body.touch #radarBox { transform: scale(.44); transform-origin: left top; top: calc(4px + var(--st)); left: calc(4px + var(--sl)); margin: 0; }
+  body.touch #vitals { top: calc(4px + var(--st)); left: calc(98px + var(--sl)); bottom: auto; transform: scale(.45); transform-origin: left top; }
+  body.touch #fuelBox { left: calc(98px + var(--sl)); top: calc(34px + var(--st)); bottom: auto; transform: scale(.42); transform-origin: left top; }
+  body.touch #matchInfo { top: calc(4px + var(--st)); transform: translateX(-50%) scale(.68); transform-origin: top center; }
+  body.touch #weapon { top: calc(4px + var(--st)); right: calc(44px + var(--sr)); bottom: auto; transform: scale(.5); transform-origin: right top; }
+  body.touch #attacker { left: calc(98px + var(--sl)); top: calc(76px + var(--st)); transform: scale(.7); transform-origin: left top; }
+  #feed { top: calc(60px + var(--st)); }
+  body.touch #xpChip { top: calc(56px + var(--st)); right: calc(8px + var(--sr)); transform: scale(.8); transform-origin: right top; }
+  body.touch #tut { top: calc(4px + var(--st)); left: calc(98px + var(--sl)); right: calc(182px + var(--sr)); width: auto; transform: none; padding: 5px 9px 7px; }
+  body.touch #tutText { margin-bottom: 2px; line-height: 1.3; }
+  body.touch #tutTitle { font-size: 13px !important; } body.touch #tutText { font-size: 11px !important; }
+
+  /* palanca de movimiento abajo a la izquierda (aparece donde pones el dedo) */
+  #stickZone { top: 30%; width: 38%; }
+  #stickBase { left: calc(64px + var(--sl)); top: calc(100% - 64px - var(--sb)); width: 100px; height: 100px; margin: -50px 0 0 -50px; }
+  #stickKnob { width: 42px; height: 42px; margin: -21px 0 0 -21px; }
+  /* joystick de cámara abajo a la derecha */
+  #lookStick { display: block; position: absolute; right: calc(170px + var(--sr)); bottom: calc(12px + var(--sb)); width: 92px; height: 92px; border-radius: 50%; pointer-events: auto; touch-action: none;
+    border: 2px solid rgba(99, 230, 255, .4); background: radial-gradient(circle, rgba(99, 230, 255, .12), rgba(7, 12, 26, .4)); opacity: .7; }
+  #lookStick.on { opacity: 1; }
+  #lookKnob { position: absolute; left: 50%; top: 50%; width: 40px; height: 40px; margin: -20px 0 0 -20px; border-radius: 50%; background: rgba(234, 242, 255, .85); box-shadow: 0 0 12px rgba(99, 230, 255, .6); pointer-events: none; }
+
+  /* botones: cada uno en su sitio respecto a las esquinas de la pantalla */
+  #tBtns { position: static; transform: none !important; width: auto; height: auto; }
+  .tb { position: fixed; width: 38px; height: 38px; font-size: 11px; letter-spacing: 0; }
+  .tb.fire { width: 68px; height: 68px; right: calc(16px + var(--sr)); bottom: calc(36px + var(--sb)); font-size: 13px; }
+  .tb.aim { width: 58px; height: 42px; border-radius: 21px; right: calc(102px + var(--sr)); bottom: calc(16px + var(--sb)); letter-spacing: -.3px; }
+  /* fila encima de los joysticks de la derecha */
+  .tb.sprint, .tb.grab, .tb.charge { height: 38px; border-radius: 19px; letter-spacing: -.3px; }
+  .tb.sprint { width: 46px; right: calc(266px + var(--sr)); bottom: calc(112px + var(--sb)); }
+  .tb.grab { width: 54px; right: calc(208px + var(--sr)); bottom: calc(112px + var(--sb)); }
+  .tb.charge { width: 50px; right: calc(154px + var(--sr)); bottom: calc(112px + var(--sb)); }
+  .tb.reload { width: 54px; height: 38px; border-radius: 19px; right: calc(98px + var(--sr)); bottom: calc(112px + var(--sb)); letter-spacing: -.3px; }
+  .tb.rollL, .tb.rollR { width: 38px; height: 38px; font-size: 18px; }
+  .tb.rollL { right: calc(58px + var(--sr)); bottom: calc(112px + var(--sb)); }
+  .tb.rollR { right: calc(16px + var(--sr)); bottom: calc(112px + var(--sb)); }
+  /* subir y bajar: junto a la palanca */
+  .tb.up { left: calc(126px + var(--sl)); right: auto; bottom: calc(84px + var(--sb)); width: 42px; height: 42px; }
+  .tb.down { left: calc(126px + var(--sl)); right: auto; bottom: calc(36px + var(--sb)); width: 42px; height: 42px; }
+}
+
+/* ---- solo horizontal: en el móvil de pie se pide girarlo ---- */
+@media (orientation: portrait) and (pointer: coarse) and (max-width: 600px) {
+  #rotateMsg { position: fixed; inset: 0; z-index: 9999; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px;
+    text-align: center; background: var(--void, #070b18); color: var(--text, #eaf6ff); }
+  #rotateMsg svg { width: 72px; height: 72px; color: var(--ion, #63e6ff); animation: rotHint 2.4s ease-in-out infinite; }
+  #rotateMsg b { font: 400 24px var(--display); }
+  #rotateMsg span { font: 500 15px var(--body); color: var(--muted, #9fb3d6); }
+}
+@keyframes rotHint { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
+@media (prefers-reduced-motion: reduce) { #rotateMsg svg { animation: none; } }
+.tName { display: block; min-width: 0; }
+@media (orientation: landscape) and (max-height: 340px) { #lvlBox .lvTxt small { display: none; } #playHint { display: none; } }
