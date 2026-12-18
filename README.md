@@ -120,8 +120,17 @@ para saber si la red deja jugar.
 | Gestos / chat rápido | G / B |
 | Ver las teclas en pantalla | H |
 
-En móvil y tableta aparecen controles táctiles al tocar la pantalla: palanca a la izquierda, mirar arrastrando a la
-derecha y botones para disparar, apuntar, subir y bajar.
+En móvil y tableta aparecen controles táctiles, y en el móvil se juega siempre en **horizontal**:
+
+| Acción | En el móvil |
+|---|---|
+| Moverse | Joystick izquierdo: cuanto más lo inclinas, más rápido vas |
+| Turbo | Empujar el joystick izquierdo más allá del borde |
+| Mirar | Joystick derecho, o arrastrar el dedo por la derecha |
+| Disparar | Botón Disparar. Si arrastras el dedo sin soltarlo, también apuntas |
+| Lo demás | Botones Apuntar, Subir, Bajar, Agarrar, Recargar y tu habilidad |
+
+Para jugar a pantalla completa en un iPhone: Safari > Compartir > **Añadir a pantalla de inicio**.
 
 ---
 

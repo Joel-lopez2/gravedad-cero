@@ -1511,3 +1511,15 @@ body.touch .kbOnly { display: none; }   /* pistas de teclado: no en pantallas t�
 @media (prefers-reduced-motion: reduce) { #rotateMsg svg { animation: none; } }
 .tName { display: block; min-width: 0; }
 @media (orientation: landscape) and (max-height: 340px) { #lvlBox .lvTxt small { display: none; } #playHint { display: none; } }
+/* palanca empujada más allá del borde: turbo encendido */
+#stickBase.run { border-color: var(--flare); box-shadow: 0 0 16px rgba(255, 181, 71, .55); }
+#stickBase.run #stickKnob { background: #ffd9a0; }
+/* botones que quedan en el móvil y avisos grandes sin pisar los de derribos ni la mira */
+@media (orientation: landscape) and (max-height: 500px) {
+  .tb.reload { right: calc(20px + var(--sr)); }
+  .tb.charge { right: calc(80px + var(--sr)); }
+  .tb.grab { right: calc(136px + var(--sr)); }
+  #feed li:nth-last-child(n+2) { display: none; }
+  #banner { top: calc(82px + var(--st)); }
+  #banner b { font-size: 18px; } #banner small { font-size: 11px; margin-top: 2px; padding: 2px 10px; }
+}

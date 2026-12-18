@@ -2596,6 +2596,7 @@ const aimToggles = () => settings.aimMode === 'toggle' || settings.touchpad;
 const bound = (a, code) => !!code && settings.binds[a].includes(code);
 const held = a => settings.binds[a].some(c => c && keys.has(c)) || touchHeld.has(a);
 const touchHeld = new Set();   // acciones mantenidas con los controles táctiles
+const touchMove = { x: 0, y: 0, run: false };   // palanca táctil: dirección y fuerza (0 a 1); run: empujada más allá del borde
 let touchMode = false;
 let sprintLatch = false, aimLatch = false;   // modo «alternar»: un toque activa, otro desactiva
 addEventListener('keydown', e => {
@@ -2723,17 +2724,18 @@ function nudgeSpin(dir) { spin.touched = true; spin.vel = dir * 4.5; }
     tip.querySelector('button').addEventListener('click', () => { tip.remove(); localSet('gc-aviso-app', '1'); });
     $('lobby').appendChild(tip);
   }
-  // palanca: el centro aparece donde pones el dedo; cuatro direcciones con zona muerta
+  // palanca: el centro aparece donde pones el dedo
   let stickId = null, sx = 0, sy = 0;
-  const R = 56;
+  const R = 44;
   const setDir = (dx, dy) => {
     const l = Math.hypot(dx, dy), k = Math.min(1, l / R), ax = l ? dx / l * k : 0, ay = l ? dy / l * k : 0;
     knob.style.transform = `translate(${ax * R}px, ${ay * R}px)`;
-    for (const a of ['forward', 'back', 'left', 'right']) touchHeld.delete(a);
-    if (ay < -0.35) touchHeld.add('forward');
-    if (ay > 0.35) touchHeld.add('back');
-    if (ax < -0.35) touchHeld.add('left');
-    if (ax > 0.35) touchHeld.add('right');
+    // progresiva y en cualquier dirección, con una zona muerta pequeña en el centro
+    const m = Math.hypot(ax, ay), f = m > 0.12 ? Math.pow((m - 0.12) / 0.88, 1.2) / m : 0;
+    touchMove.x = ax * f; touchMove.y = ay * f;
+    // empujar más allá del borde enciende el turbo sin soltar la palanca
+    touchMove.run = l > R * (touchMove.run ? 1.15 : 1.4);
+    base.classList.toggle('run', touchMove.run);
   };
   const zone = $('stickZone');
   zone.addEventListener('pointerdown', e => {
@@ -2749,14 +2751,18 @@ function nudgeSpin(dir) { spin.touched = true; spin.vel = dir * 4.5; }
   let lookId = null, lx = 0, ly = 0;
   const look = $('lookZone');
   look.addEventListener('pointerdown', e => { e.preventDefault(); lookId = e.pointerId; lx = e.clientX; ly = e.clientY; capture(look, e); });
-  look.addEventListener('pointermove', e => {
-    if (e.pointerId !== lookId || !me.alive) return;
-    const dx = e.clientX - lx, dy = e.clientY - ly; lx = e.clientX; ly = e.clientY;
-    const SENS = (0.0022 + settings.sens * 0.006) * (settings.aimAssist && me.onTarget ? 0.8 : 1) * (isAiming() ? settings.adsSens : 1);
+  const lookBy = (dx, dy) => {
+    const SENS = (0.0022 + settings.sens * 0.006) * (settings.aimAssist && me.onTarget ? 0.65 : 1) * (isAiming() ? settings.adsSens : 1);
     const qy = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -dx * SENS * (settings.invertX ? -1 : 1));
     const qx = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -dy * SENS * (settings.invertY ? -1 : 1));
     me.quat.multiply(qy).multiply(qx).normalize();
     if (Math.abs(dy) > 2) lastPitchT = performance.now();
+    touchLookT = performance.now();
+  };
+  look.addEventListener('pointermove', e => {
+    if (e.pointerId !== lookId || !me.alive) return;
+    const dx = e.clientX - lx, dy = e.clientY - ly; lx = e.clientX; ly = e.clientY;
+    lookBy(dx, dy);
   });
   const lookEnd = e => { if (e.pointerId === lookId) lookId = null; };
   look.addEventListener('pointerup', lookEnd); look.addEventListener('pointercancel', lookEnd);
@@ -2787,6 +2793,7 @@ function nudgeSpin(dir) { spin.touched = true; spin.vel = dir * 4.5; }
     me.quat.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw))
       .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), pitch)).normalize();
     if (Math.abs(lvy) > 0.1) lastPitchT = now;
+    if (Math.hypot(lvx, lvy) > 0.1) touchLookT = now;
   })();
   // botones: mantener (disparar, subir, bajar, turbo, girar), alternar (apuntar) o tocar (agarrar, carga, recargar)
   for (const b of ui.querySelectorAll('.tb')) {
@@ -2804,12 +2811,21 @@ function nudgeSpin(dir) { spin.touched = true; spin.vel = dir * 4.5; }
       else if (act === 'emote') { toggleChat(false); toggleEmotes(); }
       else if (act === 'chat') toggleChat();
     });
+    // disparar y mover la mira con el mismo dedo: arrastrar desde «Disparar» también gira la cámara
+    if (act === 'fire') {
+      let fx = 0, fy = 0;
+      b.addEventListener('pointerdown', e => { fx = e.clientX; fy = e.clientY; });
+      b.addEventListener('pointermove', e => {
+        if (!fireHeld || !me.alive || !b.classList.contains('on')) return;
+        const dx = e.clientX - fx, dy = e.clientY - fy; fx = e.clientX; fy = e.clientY; lookBy(dx, dy);
+      });
+    }
     const up = () => { b.classList.remove('on'); if (mode === 'hold') { if (act === 'fire') fireHeld = false; else touchHeld.delete(act); } };
     b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up);
     b.addEventListener('contextmenu', e => e.preventDefault());
   }
   // al morir o salir de la partida, nada se queda pulsado
-  setInterval(() => { if (!touchMode || (me.alive && room && room.state === 'playing')) return; touchHeld.clear(); fireHeld = false; }, 300);
+  setInterval(() => { if (!touchMode || (me.alive && room && room.state === 'playing')) return; touchHeld.clear(); touchMove.x = touchMove.y = 0; touchMove.run = false; fireHeld = false; }, 300);
 }
 
 let lastMouseT = 0;
@@ -2858,7 +2874,7 @@ function toggleGrab() {
 }
 // Gira poco a poco alrededor del eje de la mirada para que "arriba" vuelva a ser el arriba del mapa.
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
-let lastPitchT = 0, mouseXY = null;
+let lastPitchT = 0, touchLookT = 0, mouseXY = null;
 // Ratón libre (sin captura): si el ratón está en el borde de la pantalla, la cámara sigue girando hacia ese lado.
 function edgePan(dt) {
   if (!freeLook || !controlling() || !mouseXY || !me.alive || !document.hasFocus()) return;
@@ -2879,8 +2895,8 @@ function levelHorizon(dt) {
   // no pelear con el jugador: si estás boca abajo (dando una vuelta) o moviendo la mira en vertical, no se endereza
   // y solo cuando dejas el ratón quieto un momento, despacio: que nunca parezca que la cámara gira sola
   const now = performance.now();
-  if (Math.abs(angle) > 1.3 || now - lastPitchT < 900 || now - lastMouseT < 600) return;
-  const k = Math.min(1, 0.9 * dt) * (1 - facing);
+  if (Math.abs(angle) > (touchMode ? 2.6 : 1.3) || now - lastPitchT < (touchMode ? 250 : 900) || now - lastMouseT < 600) return;
+  const k = Math.min(1, (touchMode ? 2.4 : 0.9) * dt) * (1 - facing);   // en el móvil se endereza antes: no hay teclas a mano para hacerlo
   me.quat.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -angle * k)).normalize();
 }
 function releaseGrab() { me.grab = null; }
@@ -2978,9 +2994,9 @@ function aimPoint() {
 }
 // Imán de balas: si la mira pasa casi por encima de un rival visible, devuelve el punto al que corregir el disparo
 // (su cabeza o su cuerpo, lo que esté más cerca de la mira) adelantándose a su movimiento.
-function magnetPoint() {
+function magnetPoint(maxAng = AIM_MAGNET.angle * (touchMode ? 1.5 : 1), lead = true) {
   const cam = game.camera, ray = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion);
-  let best = null, bestAng = AIM_MAGNET.angle;
+  let best = null, bestAng = maxAng;
   for (const o of others.values()) {
     if (!o.alive || !isEnemy(o)) continue;
     for (const off of [HEAD.offset, BODY.offset]) {
@@ -2992,6 +3008,7 @@ function magnetPoint() {
     }
   }
   if (!best) return null;
+  if (!lead) return best.c;
   // adelantarse: velocidad estimada con las dos últimas posiciones recibidas
   const b = best.o.buf;
   if (b.length >= 2) {
@@ -3003,6 +3020,17 @@ function magnetPoint() {
     }
   }
   return best.c;
+}
+// Ayuda táctil: si casi tienes a un rival en la mira mientras apuntas, disparas o mueves la cámara, la vista se acerca
+// despacio a él. Con un dedo es mucho más difícil afinar que con un ratón. Se quita en Ajustes > Ayuda al apuntar.
+function touchAimPull(dt) {
+  if (!touchMode || !settings.aimAssist || !(fireHeld || isAiming() || performance.now() - touchLookT < 150)) return;
+  const c = magnetPoint(0.17, false); if (!c) return;
+  const cam = game.camera, l = c.sub(cam.position).applyQuaternion(cam.quaternion.clone().invert());
+  const yaw = Math.atan2(-l.x, -l.z), pitch = Math.atan2(l.y, Math.hypot(l.x, l.z)), k = Math.min(1, 3.2 * dt), max = 0.55 * dt;
+  const lim = v => Math.max(-max, Math.min(max, v * k));
+  me.quat.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), lim(yaw)))
+    .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), lim(pitch))).normalize();
 }
 function muzzlePos() {
   const v = new THREE.Vector3();
@@ -3196,7 +3224,7 @@ game.update((dt) => {
     const roll = (held('rollL') ? 1 : 0) - (held('rollR') ? 1 : 0);
     if (roll) me.quat.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), roll * 1.8 * dt)).normalize();
     else levelHorizon(dt);
-    edgePan(dt);
+    edgePan(dt); touchAimPull(dt);
 
     envForces(dt);   // géiseres, remolinos, lanzaderas, portales y setas
     if (me.grab) {
@@ -3221,12 +3249,18 @@ game.update((dt) => {
         (held('up') ? 1 : 0) - (held('down') ? 1 : 0),
         (held('back') ? 1 : 0) - (held('forward') ? 1 : 0),
       );
+      if (touchMode) { input.x += touchMove.x; input.z += touchMove.y; }
       if (stunned()) input.set(0, 0, 0);   // paralizado por un relámpago: los propulsores no responden
       me.thrusting = input.lengthSq() > 0;
-      const wantSprint = settings.sprintMode === 'toggle' ? sprintLatch : held('sprint');
+      const wantSprint = settings.sprintMode === 'toggle' ? sprintLatch : held('sprint') || (touchMode && touchMove.run);
       me.sprinting = me.thrusting && wantSprint && me.fuel > 0.02;
       if (me.fuel <= 0.02) sprintLatch = false;   // sin combustible se apaga el acelerón alternado
-      if (me.thrusting) {
+      if (touchMode && now >= (me.coastUntil || 0) && now >= (me.launchUntil || 0)) {
+        // móvil: la velocidad sigue a la palanca (dirección y fuerza) en vez de acumular inercia, así no te vas de lado
+        const force = Math.min(1, input.length());
+        if (force > 0) input.normalize().applyQuaternion(me.quat).multiplyScalar(force * (me.sprinting ? MOVE.sprintSpeed : MOVE.maxSpeed));
+        me.vel.lerp(input, 1 - Math.exp(-(force > 0 ? 4 : 5.5) * dt));
+      } else if (me.thrusting) {
         input.normalize().applyQuaternion(me.quat);
         me.vel.addScaledVector(input, (me.sprinting ? MOVE.sprintAccel : MOVE.accel) * dt);
         me.vel.multiplyScalar(Math.max(0, 1 - MOVE.drag * dt));
@@ -3642,7 +3676,7 @@ const TUT = [
     start(t) { let from = me.pos.clone(); t.rings = [[12, 0, 0], [12, 0.35, 0.25], [12, -0.3, 0.3]].map(([d, s, u]) => { const p = tutSpot(d, from, s, u), r = tutRing(p, from); from = p; return r; }); t.n = 0; },
     tick(t) { const r = t.rings[t.n]; if (r && me.pos.distanceTo(r.position) < 3.2) { r.visible = false; t.n++; S.play('hitmark'); burst(r.position, { count: 16, speed: 7, size: 0.35, life: 0.4, gravity: 0, color: ['#6ff3ff', '#ffffff'], up: 0 }); } t.rings.forEach((x, i) => { x.material = glowMat('#6ff3ff', i === t.n ? 0.9 : 0.25); }); return t.n / 3; },
     mark: t => t.rings[t.n] && t.rings[t.n].position, end(t) { for (const r of t.rings) game.scene.remove(r); } },
-  { title: 'Acelera', text: () => tutSay('Mantén «Turbo» mientras te mueves. Gasta combustible y se recarga solo.', `Mantén ${tutKey('sprint')} mientras vuelas. Gasta combustible y se recarga solo.`),
+  { title: 'Acelera', text: () => tutSay('Empuja el joystick izquierdo más allá del borde para ir a toda velocidad. Gasta combustible y se recarga solo.', `Mantén ${tutKey('sprint')} mientras vuelas. Gasta combustible y se recarga solo.`),
     tick(t, dt) { t.s = (t.s || 0) + (me.sprinting ? dt : 0); return t.s; } },
   { title: 'Agárrate a una roca',
     text: t => t.held ? tutSay('Pulsa «Subir» para salir impulsado.', `Pulsa ${tutKey('up')} para salir impulsado.`) : tutSay('Acércate a la roca marcada y pulsa «Agarrar».', `Acércate a la roca marcada y pulsa ${tutKey('grab')}. Agarrado apuntas mejor.`),
@@ -3652,9 +3686,9 @@ const TUT = [
     start() { sendMsg({ t: 'dummy', p: tutSpot(18).toArray().map(r2) }); },
     tick(t) { const o = tutDummy(); if (o && o.alive) { t.seen = true; return (1 - o.hp / MAX_HP) * 0.95; } return t.seen ? 1 : 0; },
     mark: () => { const o = tutDummy(); return o && o.alive && o.av.root.position; } },
-  { title: 'Cambia de arma', text: () => tutSay('Llevas una sola. Toca «Armería» y elige otra.', 'Llevas una sola. Pulsa <kbd>Esc</kbd> y elige otra en Ajustes, en la Armería.'),
+  { title: 'Cambia de arma', text: () => tutSay('Llevas una sola. Toca el engranaje de arriba y elige otra en la Armería.', 'Llevas una sola. Pulsa <kbd>Esc</kbd> y elige otra en Ajustes, en la Armería.'),
     start(t) { t.w = me.curW; }, done: t => me.curW !== t.w },
-  { title: 'Usa tu habilidad', text: () => tutSay('Toca «Carga».', `Pulsa ${tutKey('charge')}. Tarda unos segundos en volver a estar lista.`), done: () => me.specialReadyAt > performance.now() },
+  { title: 'Usa tu habilidad', text: () => tutSay(`Toca «${(ABILITIES[me.loadout.ability]?.name || 'Carga').split(' ')[0]}».`, `Pulsa ${tutKey('charge')}. Tarda unos segundos en volver a estar lista.`), done: () => me.specialReadyAt > performance.now() },
   { title: 'Coge la cápsula', text: () => 'Pasa por encima. Las hay de <b class="c-hp">vida</b>, <b class="c-sh">escudo</b> y <b class="c-dm">daño doble</b>.',
     start() { tut.cap = false; sendMsg({ t: 'trainCap', p: tutSpot(16).toArray().map(r2) }); }, done: () => tut.cap, mark: () => capVis[0] && capVis[0].mesh && capVis[0].mesh.position },
 ];
@@ -4224,7 +4258,7 @@ function buildWeaponHud() {
     const W = WEAPONS[w];
     return `<div class="wSlot" data-w="${w}">`
       + `<div class="wTop"><span class="wIco">${GEAR_ICONS[w]}</span><span class="wNm">${W.name}</span><span class="wMini"></span></div>`
-      + `<div class="wAmmo"><b></b><span>/${W.ammo}</span><em>Recargar con ${keyName(settings.binds.reload[0]) || 'R'}</em></div>`
+      + `<div class="wAmmo"><b></b><span>/${W.ammo}</span><em>Recargar<span class="kbOnly"> con ${keyName(settings.binds.reload[0]) || 'R'}</span></em></div>`
       + `<div class="wBar" style="--n:${W.ammo}"><i></i></div></div>`;
   }).join('');
   const A = ABILITIES[me.loadout.ability];
