@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://gravedad-cero.vercel.app/sitemap.xml
